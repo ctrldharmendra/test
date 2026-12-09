@@ -1,0 +1,226 @@
+import 'dart:async';
+
+import 'package:get/get.dart';
+
+import '../../core/network/api_exception.dart';
+import '../../core/realtime/socket_service.dart';
+import '../../routes/app_routes.dart';
+import '../../data/models/chat_models.dart';
+import '../../data/models/json_utils.dart';
+import '../../data/repositories/chat_repository.dart';
+import '../auth/auth_controller.dart';
+
+/// Conversation list state plus the realtime bookkeeping the web keeps in
+/// Redux (messagesSlice / onlineuserSlice / unreadCountSlice).
+class ChatsController extends GetxController {
+  ChatsController(this._repo, this._socket, this._auth);
+
+  final ChatRepository _repo;
+  final SocketService _socket;
+  final AuthController _auth;
+
+  final RxList<Conversation> conversations = <Conversation>[].obs;
+  final RxBool loading = true.obs;
+  final RxString error = ''.obs;
+
+  /// Local filter of the list (full name or @username), like the web's
+  /// conversation search box.
+  final RxString query = ''.obs;
+
+  List<Conversation> get visibleConversations {
+    final needle = query.value.trim().toLowerCase();
+    if (needle.isEmpty) return conversations;
+    return conversations.where((conversation) {
+      final user = conversation.otherUser;
+      return user.fullName.toLowerCase().contains(needle) ||
+          user.username.toLowerCase().contains(needle);
+    }).toList(growable: false);
+  }
+
+  void setQuery(String value) => query.value = value;
+
+  final List<StreamSubscription<Map<String, dynamic>>> _subs = [];
+
+  @override
+  void onInit() {
+    super.onInit();
+    fetch();
+
+    _subs.add(_socket.on('message:new').listen(_onMessage));
+    _subs.add(_socket.on('conversation:reaction-updated').listen(_onReaction));
+    _subs.add(_socket.on('message:delivered').listen(_onStatus));
+    _subs.add(_socket.on('message:seen').listen(_onStatus));
+    _subs.add(
+      _socket.on(SocketService.appResumedEvent).listen((_) {
+        fetch(silent: true);
+      }),
+    );
+  }
+
+  @override
+  void onClose() {
+    for (final sub in _subs) {
+      sub.cancel();
+    }
+    super.onClose();
+  }
+
+  Future<void> fetch({bool silent = false}) async {
+    if (!silent) loading.value = true;
+    error.value = '';
+    try {
+      final list = await _repo.conversations();
+      conversations.assignAll(_sorted(list));
+    } on ApiException catch (exception) {
+      error.value = exception.message;
+    } catch (_) {
+      error.value = 'Failed to load chats';
+    } finally {
+      loading.value = false;
+    }
+  }
+
+  List<Conversation> _sorted(List<Conversation> list) {
+    final copy = [...list];
+    copy.sort((a, b) {
+      final left = DateTime.tryParse(a.lastMessageAt ?? '') ?? DateTime(1970);
+      final right = DateTime.tryParse(b.lastMessageAt ?? '') ?? DateTime(1970);
+      return right.compareTo(left);
+    });
+    return copy;
+  }
+
+  void _onMessage(Map<String, dynamic> event) {
+    final conversationId = asInt(event['conversationId']);
+    if (conversationId == 0) return;
+
+    final me = _auth.user.value?.id ?? 0;
+    final senderId = asInt(event['senderId']);
+    final isMine = senderId == me;
+    final isActive = _socket.activeConversationId == conversationId;
+
+    final position =
+        conversations.indexWhere((c) => c.conversationId == conversationId);
+
+    if (position == -1) {
+      // A brand new conversation — reload so we get the other user's details.
+      fetch(silent: true);
+      return;
+    }
+
+    final current = conversations[position];
+    final updated = current.copyWith(
+      lastMessageAt: asStringOrNull(event['createdAt']) ?? current.lastMessageAt,
+      lastMessage: LastMessage.fromSocket(event),
+      unreadCount: isMine || isActive ? current.unreadCount : current.unreadCount + 1,
+    );
+
+    conversations.removeAt(position);
+    conversations.insert(0, updated);
+  }
+
+  void _onReaction(Map<String, dynamic> event) {
+    final conversationId = asInt(event['conversationId']);
+    final position =
+        conversations.indexWhere((c) => c.conversationId == conversationId);
+    if (position == -1) return;
+
+    final current = conversations[position];
+    if (asStringOrNull(event['emoji']) == null) {
+      conversations[position] = current.copyWith(clearReaction: true);
+      return;
+    }
+
+    conversations[position] = current.copyWith(
+      lastReaction: LastReaction(
+        messageId: asInt(event['messageId']),
+        userId: asInt(event['reactorId']),
+        userName: asString(event['reactorName']),
+        emoji: asStringOrNull(event['emoji']),
+        messageOwnerId: asInt(event['messageOwnerId']),
+        messageSnippet: asStringOrNull(event['messageSnippet']),
+        createdAt: asStringOrNull(event['createdAt']),
+      ),
+      lastMessageAt: asStringOrNull(event['createdAt']) ?? current.lastMessageAt,
+    );
+  }
+
+  void _onStatus(Map<String, dynamic> event) {
+    final conversationId = asInt(event['conversationId']);
+    final position =
+        conversations.indexWhere((c) => c.conversationId == conversationId);
+    if (position == -1) return;
+
+    final current = conversations[position];
+    final message = current.lastMessage;
+    if (message == null) return;
+
+    final status = event.containsKey('readByUserId') ? 'read' : 'delivered';
+    conversations[position] = current.copyWith(
+      unreadCount: status == 'read' && event['readByUserId'] == _auth.user.value?.id
+          ? 0
+          : current.unreadCount,
+      lastMessage: message.copyWith(status: status),
+    );
+  }
+
+  void clearUnread(int conversationId) {
+    final position =
+        conversations.indexWhere((c) => c.conversationId == conversationId);
+    if (position == -1) return;
+    conversations[position] =
+        conversations[position].copyWith(unreadCount: 0);
+  }
+
+  bool isOnline(int userId) => _socket.onlineUserIds.contains(userId);
+
+  /// Opens (or creates) the conversation with [userId] then pushes the room.
+  Future<bool> startConversation({
+    required int userId,
+    required String username,
+    required String fullName,
+    required String image,
+  }) async {
+    try {
+      final id = await _repo.createConversation(userId);
+      return await openConversation(
+        conversationId: id,
+        userId: userId,
+        username: username,
+        fullName: fullName,
+        image: image,
+      );
+    } on ApiException catch (exception) {
+      Get.snackbar('Chat', exception.message);
+      return false;
+    } catch (_) {
+      Get.snackbar('Chat', 'Could not start the chat');
+      return false;
+    }
+  }
+
+  /// Opens the room screen, then refreshes the list so the last message, tick
+  /// and unread badge are correct when the user comes back.
+  Future<bool> openConversation({
+    required int conversationId,
+    required int userId,
+    required String username,
+    required String fullName,
+    required String image,
+  }) async {
+    clearUnread(conversationId);
+    await Get.toNamed(
+      AppRoutes.chatRoom,
+      arguments: {
+        'conversationId': conversationId,
+        'userId': userId,
+        'username': username,
+        'fullName': fullName,
+        'image': image,
+      },
+    );
+    await fetch(silent: true);
+    await _socket.refreshUnreadCount();
+    return true;
+  }
+}

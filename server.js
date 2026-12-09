@@ -134,6 +134,14 @@ const server = createServer((req, res) => {
           (p) => Number(p.user_id) !== currentUserId
         )?.user_id;
 
+        // Sender details ride along so a backgrounded mobile client can show a
+        // meaningful system notification (and open the right chat on tap).
+        const [senderRows] = await db.execute(
+          `SELECT fullname, username, dp FROM users WHERE id = ?`,
+          [currentUserId]
+        );
+        const sender = senderRows[0] || {};
+
         const [result] = await db.execute(
           `
             INSERT INTO messages
@@ -190,6 +198,9 @@ const server = createServer((req, res) => {
           deliveredAt: null,
           createdAt: new Date().toISOString(),
           tempId: tempId || null,
+          senderName: sender.fullname || sender.username || "Someone",
+          senderUsername: sender.username || "",
+          senderImage: sender.dp || "",
         };
 
         // 1) PEHLE sender ko (uske saare tabs), taaki optimistic message real id le le
