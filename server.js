@@ -8,7 +8,7 @@ const { createServer } = require("http");
 const { parse } = require("url");
 const { Server } = require("socket.io");
 const next = require("next");
-const { uploadBase64OrUriToCloudinary } = require("@/lib/cloudinaryUpload.js");
+const { uploadBase64OrUriToCloudinary } = require("./src/lib/cloudinaryUpload");
 
 const dev = process.env.NODE_ENV !== "production";
 const hostname = "localhost";
