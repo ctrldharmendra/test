@@ -55,16 +55,32 @@ export async function uploadImage(file, { folder = "posts" } = {}) {
 
 export async function uploadBase64OrUriToCloudinary(
   imageInput,
-  { folder = "messages" } = {}
+  { folder = "messages", mimeType = "image/jpeg" } = {}
 ) {
-  if (typeof imageInput !== "string" || !imageInput.trim()) {
-    throw new Error("Invalid image data");
+  let payloadToUpload = null;
+
+  if (Buffer.isBuffer(imageInput) || imageInput instanceof Uint8Array) {
+    const base64 = Buffer.from(imageInput).toString("base64");
+    payloadToUpload = `data:${mimeType};base64,${base64}`;
+  } else if (typeof imageInput === "string") {
+    const trimmed = imageInput.trim();
+    if (!trimmed) throw new Error("Empty image input");
+
+    if (trimmed.startsWith("data:") || trimmed.startsWith("https://")) {
+      payloadToUpload = trimmed;
+    } else {
+      // Raw base64 string without "data:image/...;base64," prefix
+      payloadToUpload = `data:${mimeType};base64,${trimmed}`;
+    }
+  } else {
+    throw new Error("Unsupported image input type");
   }
 
-  // If already a data URI or full URL, pass directly to Cloudinary
-  const result = await cloudinary.uploader.upload(imageInput, {
+  const result = await cloudinary.uploader.upload(payloadToUpload, {
     folder,
     resource_type: "image",
+    // Automatically converts HEIC/HEIF/TIFF/etc. into web-safe JPG/WebP while keeping PNG/JPG/WebP working
+    format: "jpg",
   });
 
   return {

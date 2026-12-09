@@ -144,17 +144,29 @@ const server = createServer((req, res) => {
         const sender = senderRows[0] || {};
 
 
-        let finalImageUrl = null;
+//  ---------------------------------
+let finalImageUrl = null;
 
 if (isImage) {
-  if (typeof imageUrl === "string" && imageUrl.startsWith("data:")) {
+  const isBuffer =
+    Buffer.isBuffer(imageUrl) || imageUrl instanceof Uint8Array;
+  const isString = typeof imageUrl === "string" && imageUrl.trim().length > 0;
+
+  if (isString && imageUrl.trim().startsWith("https://")) {
+    finalImageUrl = imageUrl.trim();
+  } else if (
+    isBuffer ||
+    (isString &&
+      !imageUrl.trim().startsWith("/") &&
+      !imageUrl.trim().startsWith("file://") &&
+      !imageUrl.trim().startsWith("content://"))
+  ) {
     const uploaded = await uploadBase64OrUriToCloudinary(imageUrl, {
       folder: "messages",
     });
     finalImageUrl = uploaded.url;
-  } else if (typeof imageUrl === "string" && imageUrl.startsWith("https://")) {
-    finalImageUrl = imageUrl;
   } else {
+    console.error("Rejected imageUrl payload:", typeof imageUrl, String(imageUrl).slice(0, 80));
     socket.emit("message:error", {
       tempId,
       message: "Invalid image format",
@@ -162,6 +174,7 @@ if (isImage) {
     return;
   }
 }
+//  ---------------------------------
 
         const [result] = await db.execute(
           `
