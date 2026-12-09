@@ -2,7 +2,8 @@ import authenticateAccessToken from "@/lib/authenticateAccessToken";
 import { getUserFromToken } from "@/lib/getUserFromToken";
 import db from "../../../lib/db";
 import { NextResponse } from "next/server";
-import { uploadImage } from "@/lib/upload";
+import { uploadImage } from "@/lib/cloudinaryUpload";
+
 
 
 

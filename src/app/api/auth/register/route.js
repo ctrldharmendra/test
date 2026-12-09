@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import db from "../../../../lib/db";
-import { uploadImage } from "@/lib/upload";
+import { uploadImage } from "@/lib/cloudinaryUpload";
+
 
 
 export async function POST(request){
