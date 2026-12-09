@@ -13,7 +13,7 @@ class AppConfig {
   );
 
   /// Android emulator: 10.0.2.2 is the host machine's localhost.
-  static const String defaultBaseUrl = 'http://10.0.2.2:3000';
+  static const String defaultBaseUrl = 'https://test-6dzs.onrender.com';
 
   static String baseUrl = _envBaseUrl.isNotEmpty
       ? _envBaseUrl
