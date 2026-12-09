@@ -2,7 +2,8 @@
 import { NextResponse } from "next/server";
 import authenticateAccessToken from "@/lib/authenticateAccessToken";
 import { getUserFromToken } from "@/lib/getUserFromToken";
-import { uploadImage } from "@/lib/upload";
+import { uploadImage } from "@/lib/cloudinaryUpload";
+
 
 export async function POST(request) {
   const auth = await authenticateAccessToken(request);
