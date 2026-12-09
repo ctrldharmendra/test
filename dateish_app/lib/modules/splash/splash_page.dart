@@ -47,20 +47,11 @@ class _SplashPageState extends State<SplashPage> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
+            Image.asset(
+              'assets/dateishLogo.png',
               width: 84,
               height: 84,
-              decoration: BoxDecoration(
-                gradient: AppColors.primaryButton,
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.pink.withValues(alpha: 0.35),
-                    blurRadius: 30,
-                  ),
-                ],
-              ),
-              child: const Icon(Icons.favorite, size: 40, color: Colors.white),
+              fit: BoxFit.contain,
             ),
             const SizedBox(height: 18),
             const Text(

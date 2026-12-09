@@ -8,6 +8,7 @@ const { createServer } = require("http");
 const { parse } = require("url");
 const { Server } = require("socket.io");
 const next = require("next");
+const { uploadBase64OrUriToCloudinary } = require("@/lib/cloudinaryUpload.js");
 
 const dev = process.env.NODE_ENV !== "production";
 const hostname = "localhost";
@@ -142,13 +143,33 @@ const server = createServer((req, res) => {
         );
         const sender = senderRows[0] || {};
 
+
+        let finalImageUrl = null;
+
+if (isImage) {
+  if (typeof imageUrl === "string" && imageUrl.startsWith("data:")) {
+    const uploaded = await uploadBase64OrUriToCloudinary(imageUrl, {
+      folder: "messages",
+    });
+    finalImageUrl = uploaded.url;
+  } else if (typeof imageUrl === "string" && imageUrl.startsWith("https://")) {
+    finalImageUrl = imageUrl;
+  } else {
+    socket.emit("message:error", {
+      tempId,
+      message: "Invalid image format",
+    });
+    return;
+  }
+}
+
         const [result] = await db.execute(
           `
             INSERT INTO messages
               (conversation_id, sender_id, message_type, content, image_url, reply_to_message_id)
             VALUES (?, ?, ?, ?, ?, ?)
           `,
-          [convId, currentUserId, type, content || null, imageUrl || null, replyToMessageId || null]
+          [convId, currentUserId, type, content || null, finalImageUrl || null, replyToMessageId || null]
         );
 
         await db.execute(

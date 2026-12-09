@@ -3,10 +3,7 @@ import 'package:get/get.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/google_logo.dart';
-import '../../../core/utils/app_toast.dart';
-import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/server_address_button.dart';
-import '../../../core/widgets/text_field.dart';
 import '../../../routes/app_routes.dart';
 import '../auth_controller.dart';
 
@@ -22,21 +19,11 @@ class _LoginPageState extends State<LoginPage> {
   final TextEditingController _email = TextEditingController();
   final TextEditingController _password = TextEditingController();
 
-  bool _showPassword = false;
-
   @override
   void dispose() {
     _email.dispose();
     _password.dispose();
     super.dispose();
-  }
-
-  Future<void> _submit() async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    await _auth.login(
-      email: _email.text.trim(),
-      password: _password.text,
-    );
   }
 
   Future<void> _google() async {
@@ -72,34 +59,23 @@ class _LoginPageState extends State<LoginPage> {
             child: _glow(const Color(0xFFD946EF).withValues(alpha: 0.1), 280),
           ),
           SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
                   const SizedBox(height: 16),
                   // Logo
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Container(
+                      Image.asset(
+                        'assets/dateishLogo.png',
                         width: 48,
                         height: 48,
-                        decoration: BoxDecoration(
-                          gradient: AppColors.primaryButton,
-                          borderRadius: BorderRadius.circular(16),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x40F43F5E),
-                              blurRadius: 30,
-                            ),
-                          ],
-                        ),
-                        child: const Icon(
-                          Icons.favorite,
-                          color: Colors.white,
-                          size: 20,
-                        ),
+                        fit: BoxFit.contain,
                       ),
                       const SizedBox(width: 10),
                       RichText(
@@ -146,6 +122,7 @@ class _LoginPageState extends State<LoginPage> {
 
                   // Card
                   Container(
+                    width: double.infinity,
                     padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.045),
@@ -157,6 +134,7 @@ class _LoginPageState extends State<LoginPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        /* Default email/password login commented out for now.
                         Obx(
                           () => AppTextField(
                             controller: _email,
@@ -257,6 +235,7 @@ class _LoginPageState extends State<LoginPage> {
                             ),
                           ],
                         ),
+                        */
                         const SizedBox(height: 16),
                         Obx(
                           () => _GoogleButton(
@@ -305,6 +284,7 @@ class _LoginPageState extends State<LoginPage> {
                   const Center(child: ServerAddressButton()),
                 ],
               ),
+            ),
             ),
           ),
         ],

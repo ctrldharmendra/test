@@ -1,17 +1,11 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/google_logo.dart';
-import '../../../core/utils/app_date.dart';
-import '../../../core/utils/app_toast.dart';
 import '../../../core/widgets/server_address_button.dart';
 import '../../../routes/app_routes.dart';
 import '../auth_controller.dart';
-import 'signup_controller.dart';
 
 class SignupPage extends StatefulWidget {
   const SignupPage({super.key});
@@ -21,14 +15,8 @@ class SignupPage extends StatefulWidget {
 }
 
 class _SignupPageState extends State<SignupPage> {
-  final SignupController _signup = Get.find<SignupController>();
 
-  final TextEditingController _username = TextEditingController();
-  final TextEditingController _fullname = TextEditingController();
-  final TextEditingController _email = TextEditingController();
-  final TextEditingController _password = TextEditingController();
-  final TextEditingController _locationSearch = TextEditingController();
-
+  /* Default signup helpers commented out for now.
   bool _showPassword = false;
 
   @override
@@ -151,6 +139,7 @@ class _SignupPageState extends State<SignupPage> {
     );
   }
 
+  */
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -169,8 +158,7 @@ class _SignupPageState extends State<SignupPage> {
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-          child: Obx(() {
-            return Column(
+          child: Column(
               children: [
                 SizedBox(
                   width: double.infinity,
@@ -201,6 +189,7 @@ class _SignupPageState extends State<SignupPage> {
                     label: const Text('Continue with Google'),
                   ),
                 ),
+                /* Default signup form commented out for now.
                 const SizedBox(height: 14),
                 Row(
                   children: [
@@ -246,16 +235,17 @@ class _SignupPageState extends State<SignupPage> {
                     ],
                   ),
                 ),
+                */
                 const SizedBox(height: 12),
                 const ServerAddressButton(light: true),
               ],
-            );
-          }),
+            ),
         ),
       ),
     );
   }
 
+  /* Default signup helpers commented out for now.
   Widget _progressBar(bool active) => Container(
         height: 6,
         decoration: BoxDecoration(
@@ -928,8 +918,11 @@ class _SignupPageState extends State<SignupPage> {
           ),
         ],
       );
+
+*/
 }
 
+/*
 /// Light input matching the signup form styling.
 class _LightField extends StatelessWidget {
   const _LightField({
@@ -1028,3 +1021,4 @@ class _LightField extends StatelessWidget {
     );
   }
 }
+*/

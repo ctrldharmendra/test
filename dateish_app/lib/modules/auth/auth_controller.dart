@@ -142,8 +142,9 @@ class AuthController extends GetxController {
       final idToken = account.authentication.idToken;
       if (idToken == null || idToken.isEmpty) {
         throw ApiException(
-          'Google did not return an ID token. Add this app\'s SHA-1 to the '
-          'Android OAuth client, then try again.',
+          'Google did not return an ID token. Register an Android OAuth '
+          'client (package com.dateish.dateish_app + this build\'s SHA-1) in '
+          'Google Cloud Console, then try again.',
         );
       }
 
@@ -159,10 +160,27 @@ class AuthController extends GetxController {
       }
       return result;
     } on GoogleSignInException catch (error) {
-      if (error.code == GoogleSignInExceptionCode.canceled) {
-        return null;
-      }
-      AppToast.error(error.description ?? 'Google sign-in failed');
+      final description = error.description ?? '';
+      final lower = description.toLowerCase();
+      // A plain user cancellation is silent; an "account reauth failed"
+      // (error 16) or a "developer console is not set up correctly" (28444)
+      // is a configuration problem, not a cancellation, so surface it.
+      final isRealCancel = error.code == GoogleSignInExceptionCode.canceled &&
+          !lower.contains('reauth') &&
+          !lower.contains('developer console') &&
+          !lower.contains('account reauth');
+      if (isRealCancel) return null;
+
+      final hint = description.isNotEmpty
+          ? description
+          : 'Google sign-in failed. Add this app\'s SHA-1 (package '
+              'com.dateish.dateish_app) to an Android OAuth client in Google '
+              'Cloud Console.';
+      AppToast.error(hint);
+      // Leave a breadcrumb in the debug console so the exact cause is visible
+      // when running `flutter run`.
+      // ignore: avoid_print
+      print('[google-sign-in] code=${error.code} desc="$description"');
       return null;
     } on ApiException catch (error) {
       AppToast.error(error.message);
