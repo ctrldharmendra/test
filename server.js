@@ -13,7 +13,6 @@ const { createServer } = require("http");
 const { parse } = require("url");
 const { Server } = require("socket.io");
 const next = require("next");
-const { uploadBase64OrUriToCloudinary } = require("./src/lib/cloudinaryUpload");
 
 const dev = process.env.NODE_ENV !== "production";
 const hostname = "localhost";
@@ -643,6 +642,10 @@ socket.on("message:react", async ({ messageId, emoji }) => {
       userId: currentUserId,
       emoji: action === "removed" ? null : emoji,
       action,
+      // Lets clients label the reaction with who reacted instead of an emoji
+      // floating on its own.
+      username: reactor?.username || "",
+      fullname: reactor?.fullname || "",
     };
 
     const listPayload = {
