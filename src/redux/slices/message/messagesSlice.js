@@ -23,6 +23,7 @@ const emptyConvoState = () => ({
   hasMore: true,
   status: "idle",
   typingUserId: null,
+  disappearMode: "off",
 });
 
 // status kabhi neeche nahi jaana chahiye (events duplicate/ulte order me aa sakte hai)
@@ -34,7 +35,26 @@ const upgradeStatus = (msg, next) => {
   }
 };
 
-const hasRealId = (m) => Number.isFinite(Number(m.id)); // optimistic ka id "temp-..." hota hai
+const hasRealId = (m) =>
+  m.id !== null &&
+  m.id !== undefined &&
+  Number.isFinite(Number(m.id)) &&
+  !m.ephemeral;
+
+// Server sends a relative TTL (not an absolute time) to avoid clock skew.
+const withClientExpiry = (message) => {
+  if (
+    message.expiresInSeconds &&
+    !message.expiresAtClient &&
+    !message.ephemeral
+  ) {
+    return {
+      ...message,
+      expiresAtClient: Date.now() + Number(message.expiresInSeconds) * 1000,
+    };
+  }
+  return message;
+};
 
 const messagesSlice = createSlice({
   name: "messages",
@@ -58,16 +78,43 @@ const messagesSlice = createSlice({
       }
       const convo = state.byConversation[conversationId];
 
-      const optimisticIndex = convo.messages.findIndex(
-        (m) => m.isOptimistic && m.tempId === action.payload.tempId
-      );
+      const incoming = withClientExpiry({ ...action.payload });
+      if (incoming.ephemeral && !incoming.reactions) incoming.reactions = [];
 
-      if (optimisticIndex !== -1) {
-        convo.messages[optimisticIndex] = action.payload; // status: "sent"
+      const byTemp =
+        incoming.tempId !== null && incoming.tempId !== undefined
+          ? convo.messages.findIndex(
+              (m) => m.isOptimistic && m.tempId === incoming.tempId
+            )
+          : -1;
+
+      const byClientId = incoming.clientMessageId
+        ? convo.messages.findIndex(
+            (m) => m.clientMessageId === incoming.clientMessageId
+          )
+        : -1;
+
+      const existingIndex = byTemp !== -1 ? byTemp : byClientId;
+
+      if (existingIndex !== -1) {
+        convo.messages[existingIndex] = {
+          ...incoming,
+          expiresAtClient:
+            convo.messages[existingIndex].expiresAtClient ||
+            incoming.expiresAtClient,
+          isOptimistic: false,
+        };
       } else {
-        const alreadyExists = convo.messages.some((m) => m.id === action.payload.id);
+        const alreadyExists = convo.messages.some(
+          (m) =>
+            (incoming.id !== null &&
+              incoming.id !== undefined &&
+              String(m.id) === String(incoming.id)) ||
+            (incoming.clientMessageId &&
+              m.clientMessageId === incoming.clientMessageId)
+        );
         if (!alreadyExists) {
-          convo.messages.push(action.payload);
+          convo.messages.push({ ...incoming, isOptimistic: false });
         }
       }
     },
@@ -82,13 +129,27 @@ const messagesSlice = createSlice({
 
     // receiver ke app ne message receive kiya
     applyDelivered: (state, action) => {
-      const { conversationId, senderId, upToMessageId } = action.payload;
+      const { conversationId, senderId, upToMessageId, clientMessageId } = action.payload;
       const convo = state.byConversation[conversationId];
       if (!convo) return;
+
+      // Ephemeral delivery is socket-only.
+      if (clientMessageId) {
+        const eph = convo.messages.find(
+          (m) => m.clientMessageId === clientMessageId
+        );
+        if (eph) upgradeStatus(eph, "delivered");
+        return;
+      }
+
       const upTo = Number(upToMessageId);
 
       for (const m of convo.messages) {
-        if (Number(m.senderId) === Number(senderId) && hasRealId(m) && Number(m.id) <= upTo) {
+        if (
+          Number(m.senderId) === Number(senderId) &&
+          hasRealId(m) &&
+          Number(m.id) <= upTo
+        ) {
           upgradeStatus(m, "delivered");
         }
       }
@@ -96,13 +157,32 @@ const messagesSlice = createSlice({
 
     // receiver ne chat dekhi (reader ke alawa sab messages "read" ho jaate hai)
     applyRead: (state, action) => {
-      const { conversationId, readerId, upToMessageId } = action.payload;
+      const { conversationId, readerId, upToMessageId, clientMessageId } = action.payload;
       const convo = state.byConversation[conversationId];
       if (!convo) return;
+
+      // Ephemeral read receipt (socket-only).
+      if (clientMessageId) {
+        for (const m of convo.messages) {
+          if (
+            m.ephemeral &&
+            Number(m.senderId) !== Number(readerId) &&
+            m.clientMessageId
+          ) {
+            upgradeStatus(m, "read");
+          }
+        }
+        return;
+      }
+
       const upTo = Number(upToMessageId);
 
       for (const m of convo.messages) {
-        if (Number(m.senderId) !== Number(readerId) && hasRealId(m) && Number(m.id) <= upTo) {
+        if (
+          Number(m.senderId) !== Number(readerId) &&
+          hasRealId(m) &&
+          Number(m.id) <= upTo
+        ) {
           upgradeStatus(m, "read");
         }
       }
@@ -153,6 +233,36 @@ const messagesSlice = createSlice({
       }
       state.byConversation[conversationId].typingUserId = isTyping ? userId : null;
     },
+
+    // Disappearing messages
+    setDisappearMode: (state, action) => {
+      const { conversationId, mode } = action.payload;
+      if (!state.byConversation[conversationId]) {
+        state.byConversation[conversationId] = emptyConvoState();
+      }
+      state.byConversation[conversationId].disappearMode = mode || "off";
+    },
+
+    pruneExpiredMessages: (state, action) => {
+      const { conversationId, now = Date.now() } = action.payload || {};
+      const convo = state.byConversation[conversationId];
+      if (!convo) return;
+
+      convo.messages = convo.messages.filter(
+        (m) => !m.expiresAtClient || Number(m.expiresAtClient) > now
+      );
+    },
+
+    removeMessage: (state, action) => {
+      const { conversationId, id, clientMessageId } = action.payload;
+      const convo = state.byConversation[conversationId];
+      if (!convo) return;
+
+      convo.messages = convo.messages.filter((m) => {
+        if (clientMessageId) return m.clientMessageId !== clientMessageId;
+        return String(m.id) !== String(id);
+      });
+    },
   },
 
   extraReducers: (builder) => {
@@ -165,11 +275,12 @@ const messagesSlice = createSlice({
         state.byConversation[conversationId].status = "loading";
       })
       .addCase(fetchMessages.fulfilled, (state, action) => {
-        const { conversationId, messages, nextCursor, hasMore } = action.payload;
+        const { conversationId, messages, nextCursor, hasMore, disappearMode } =
+          action.payload;
         const isFirstPage = !action.meta.arg?.cursor;
         const convo = state.byConversation[conversationId];
 
-        const chronological = [...messages].reverse();
+        const chronological = [...messages].map(withClientExpiry).reverse();
 
         convo.messages = isFirstPage
           ? chronological
@@ -178,6 +289,7 @@ const messagesSlice = createSlice({
         convo.nextCursor = nextCursor;
         convo.hasMore = hasMore;
         convo.status = "succeeded";
+        convo.disappearMode = disappearMode || convo.disappearMode || "off";
       })
       .addCase(fetchMessages.rejected, (state, action) => {
         const { conversationId } = action.meta.arg;
@@ -198,6 +310,9 @@ export const {
   applyMessageDeleted,
   applyReaction,
   setTypingStatus,
+  setDisappearMode,
+  pruneExpiredMessages,
+  removeMessage,
 } = messagesSlice.actions;
 
 export default messagesSlice.reducer;

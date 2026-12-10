@@ -23,3 +23,24 @@ export async function uploadImage(file, { folder = "posts" } = {}) {
     publicId: result.public_id,
   };
 }
+
+// Best-effort delete of an uploaded image. Accepts a public id or a URL.
+export async function deleteImage({ publicId, url } = {}) {
+  let id = publicId;
+
+  if (!id && typeof url === "string" && url.includes("/upload/")) {
+    const afterUpload = url.split("/upload/")[1] || "";
+    const withoutVersion = afterUpload.replace(/^v\d+\//, "");
+    id = withoutVersion.replace(/\.[a-zA-Z0-9]+$/, "");
+  }
+
+  if (!id) return false;
+
+  try {
+    await cloudinary.uploader.destroy(id);
+    return true;
+  } catch (error) {
+    console.error("Cloudinary delete error:", error);
+    return false;
+  }
+}

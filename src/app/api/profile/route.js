@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import db from "../../../lib/db";
 import authenticateAccessToken from "@/lib/authenticateAccessToken";
 import { getUserFromToken } from "@/lib/getUserFromToken";
+import { uploadImage, deleteImage } from "@/lib/cloudinaryUpload";
+import jwt from "jsonwebtoken";
+import ms from "ms";
 
 export async function GET(request, { params }) {
   const auth = await authenticateAccessToken(request);
@@ -64,6 +67,27 @@ export async function GET(request, { params }) {
         u.gender,
         u.dob,
         u.dp,
+        u.is_private,
+        u.is_last_seen_visible,
+        u.last_seen_at,
+        u.username_changed_at,
+        DATE_ADD(u.username_changed_at, INTERVAL 30 DAY) AS username_next_change_at,
+        CASE
+          WHEN u.username_changed_at IS NOT NULL
+            AND u.username_changed_at > NOW() - INTERVAL 30 DAY
+          THEN 1 ELSE 0
+        END AS username_change_locked,
+
+        COALESCE(ps.hide_email, 0) AS hide_email,
+        COALESCE(ps.hide_distance, 0) AS hide_distance,
+        COALESCE(ps.hide_dp, 0) AS hide_dp,
+        COALESCE(ps.hide_posts, 0) AS hide_posts,
+        COALESCE(ps.hide_age, 0) AS hide_age,
+        COALESCE(ps.hide_dp_likes, 0) AS hide_dp_likes,
+        COALESCE(ps.hide_address, 0) AS hide_address,
+        COALESCE(ps.hide_gender, 0) AS hide_gender,
+        COALESCE(ps.hide_from_explore, 0) AS hide_from_explore,
+        COALESCE(ps.hide_posts_from_feed, 0) AS hide_posts_from_feed,
 
         TIMESTAMPDIFF(YEAR, u.dob, CURDATE()) AS age,
 
@@ -99,6 +123,7 @@ export async function GET(request, { params }) {
     userQuery += `
       FROM users u
       LEFT JOIN user_locations ul ON ul.user_id = u.id
+      LEFT JOIN user_privacy_settings ps ON ps.user_id = u.id
       WHERE u.id = ?
       LIMIT 1
     `;
@@ -211,6 +236,29 @@ export async function GET(request, { params }) {
             hasMyLocation && targetUser.distance !== undefined
               ? Number(Number(targetUser.distance).toFixed(1))
               : null,
+
+          lastSeenAt: targetUser.last_seen_at || null,
+
+          isPrivate: Boolean(targetUser.is_private),
+
+          privacy: {
+            hideEmail: Boolean(targetUser.hide_email),
+            hideDistance: Boolean(targetUser.hide_distance),
+            hideDp: Boolean(targetUser.hide_dp),
+            hidePosts: Boolean(targetUser.hide_posts),
+            hideAge: Boolean(targetUser.hide_age),
+            hideDpLikes: Boolean(targetUser.hide_dp_likes),
+            hideAddress: Boolean(targetUser.hide_address),
+            hideGender: Boolean(targetUser.hide_gender),
+            hideFromExplore: Boolean(targetUser.hide_from_explore),
+            hidePostsFromFeed: Boolean(targetUser.hide_posts_from_feed),
+          },
+
+          usernameChangedAt: targetUser.username_changed_at || null,
+          usernameNextChangeAt: targetUser.username_change_locked
+            ? targetUser.username_next_change_at
+            : null,
+          usernameChangeLocked: Boolean(targetUser.username_change_locked),
         },
 
         page,
@@ -227,4 +275,10 @@ export async function GET(request, { params }) {
       { status: 500 }
     );
   }
+}
+
+import handleProfilePatch from "@/lib/profilePatch";
+
+export async function PATCH(request) {
+  return handleProfilePatch(request);
 }

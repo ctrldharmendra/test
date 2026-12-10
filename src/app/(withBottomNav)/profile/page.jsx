@@ -24,6 +24,7 @@ import { setCurrentPost, setCurrentPosts, setIsViewingPost } from "@/redux/slice
 import { useDispatch } from "react-redux";
 import PostsGrid from "./components/PostsGrid";
 import { IoSettingsSharp } from "react-icons/io5";
+import { FaPen } from "react-icons/fa6";
 import Link from "next/link";
 import ProfileLoading from "./components/ProfileLoading";
 
@@ -243,7 +244,31 @@ if(!loggedInUserId) return (
           
                                   {/* Mark as read */}
           
-                             
+                                    <Link
+                                      href={`/profile/edit`}
+                                      className="
+                                        flex
+                                        w-full
+                                        items-center
+                                        gap-3
+                                        rounded-xl
+                                        px-3
+                                        py-3
+                                        text-left
+                                        text-sm
+                                        text-white/80
+                                        transition
+                                        hover:bg-white/[0.07]
+                                        active:bg-white/[0.1]
+                                      "
+                                    >
+                                      <FaPen className="text-xs text-white/50" />
+          
+                                      <span>
+                                        Edit profile
+                                      </span>
+                                    </Link>
+
                                     <Link
                                       href={`/settings`}
                                       className="
@@ -392,7 +417,8 @@ if(!loggedInUserId) return (
 
           {/* Action */}
 
-          <button
+          <Link
+            href="/profile/edit"
             className="
               mt-4
               flex
@@ -410,9 +436,9 @@ if(!loggedInUserId) return (
               active:scale-[0.98]
             "
           >
-            <LuMessageSquareMore className="text-sm" />
-            Message Yourself
-          </button>
+            <FaPen className="text-sm" />
+            Edit Profile
+          </Link>
 
        
 

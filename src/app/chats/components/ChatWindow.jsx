@@ -474,6 +474,7 @@ import {
   FaPen,
   FaTrash,
   FaCheck,
+  FaClock,
 } from "react-icons/fa6";
 import { getSocket } from "@/lib/socket";
 import {
@@ -487,11 +488,62 @@ import {
     applyDelivered,
   applyRead,
   markMessageFailed,
+  setDisappearMode,
+  pruneExpiredMessages,
+  removeMessage,
 } from "@/redux/slices/message/messagesSlice";
 import { setUnreadCount } from "@/redux/slices/message/unreadCountSlice";
 import MessageStatus from "./MessageStatus";
+import toast from "react-hot-toast";
 
 const reactionsList = ["❤️", "😂", "😍", "😮", "😢", "👍"];
+
+const DISAPPEAR_OPTIONS = [
+  { mode: "off", label: "Off", description: "Keep messages in this chat" },
+  { mode: "5h", label: "5 hours", description: "New messages disappear after 5 hours" },
+  { mode: "12h", label: "12 hours", description: "New messages disappear after 12 hours" },
+  { mode: "24h", label: "24 hours", description: "New messages disappear after 24 hours" },
+  {
+    mode: "no_store",
+    label: "Don't store",
+    description: "Messages are never saved to the database",
+  },
+];
+
+const MODE_LABELS = {
+  off: "Off",
+  "5h": "5 hours",
+  "12h": "12 hours",
+  "24h": "24 hours",
+  no_store: "Don't store",
+};
+
+const formatLastSeen = (dateStr) => {
+  if (!dateStr) return null;
+  const date = new Date(dateStr);
+  if (Number.isNaN(date.getTime())) return null;
+
+  const now = new Date();
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+
+  const time = date.toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+
+  if (date.toDateString() === now.toDateString()) {
+    return `Last seen today at ${time}`;
+  }
+  if (date.toDateString() === yesterday.toDateString()) {
+    return `Last seen yesterday at ${time}`;
+  }
+
+  return `Last seen ${date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+  })} at ${time}`;
+};
 let typingTimeout = null;
 
 export default function ChatWindow({ conversationId, otherUser, onBack, isNew = false }) {
@@ -506,9 +558,16 @@ export default function ChatWindow({ conversationId, otherUser, onBack, isNew = 
   const isOtherUserOnline = onlineIds.includes(otherUser.id);
   const isOtherUserTyping = typingUserId === otherUser.id;
 
+  const disappearMode = convoState?.disappearMode || "off";
+  const isNoStore = disappearMode === "no_store";
+
   const [messageText, setMessageText] = useState("");
   const [activeReaction, setActiveReaction] = useState(null);
   const [replyingTo, setReplyingTo] = useState(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [showDisappearSheet, setShowDisappearSheet] = useState(false);
+  const [disappearBanner, setDisappearBanner] = useState(null);
+  const bannerTimer = useRef(null);
 
   const pressTimer = useRef(null);
   const touchStartX = useRef(null);
@@ -597,8 +656,9 @@ const inputRef = useRef(null); // NAYA
       dispatch(applyRead({ conversationId, readerId: readByUserId, upToMessageId: lastReadMessageId }));
     };
 
-    const handleSendError = ({ tempId }) => {
+    const handleSendError = ({ tempId, message }) => {
       if (tempId) dispatch(markMessageFailed({ conversationId, tempId }));
+      if (message) toast.error(message);
     };
 
     socket.on("message:new", handleNewMessage);
@@ -623,6 +683,90 @@ const inputRef = useRef(null); // NAYA
     };
   }, [conversationId, loggedInUserId, dispatch]);
 
+  // DISAPPEARING MESSAGES — mode updates from the other participant
+  useEffect(() => {
+    const socket = getSocket();
+
+    const handleDisappearUpdated = (p) => {
+      if (String(p.conversationId) !== String(conversationId)) return;
+
+      dispatch(setDisappearMode({ conversationId, mode: p.mode }));
+
+      if (Number(p.setBy) === Number(loggedInUserId)) {
+        toast.success("Disappearing messages updated");
+        return;
+      }
+
+      const name = otherUser?.fullName || "This user";
+      const text =
+        p.mode === "off"
+          ? `${name} turned off disappearing messages`
+          : p.mode === "no_store"
+          ? `${name} turned on disappearing messages: messages are not saved`
+          : `${name} turned on disappearing messages: ${
+              MODE_LABELS[p.mode] || p.mode
+            }`;
+
+      setDisappearBanner(text);
+      clearTimeout(bannerTimer.current);
+      bannerTimer.current = setTimeout(() => setDisappearBanner(null), 5000);
+    };
+
+    socket.on("conversation:disappear-updated", handleDisappearUpdated);
+
+    return () => {
+      socket.off("conversation:disappear-updated", handleDisappearUpdated);
+      clearTimeout(bannerTimer.current);
+    };
+  }, [conversationId, loggedInUserId, otherUser?.fullName, dispatch]);
+
+  // Expiry timers for the currently loaded messages
+  useEffect(() => {
+    const timers = [];
+    const now = Date.now();
+
+    for (const m of messages) {
+      if (!m.expiresAtClient) continue;
+      const delay = Number(m.expiresAtClient) - now;
+
+      if (delay <= 0) {
+        dispatch(removeMessage({ conversationId, id: m.id }));
+        continue;
+      }
+
+      timers.push(
+        setTimeout(
+          () => dispatch(removeMessage({ conversationId, id: m.id })),
+          delay
+        )
+      );
+    }
+
+    return () => timers.forEach((t) => clearTimeout(t));
+  }, [messages, conversationId, dispatch]);
+
+  // Safety sweep + re-check on tab focus
+  useEffect(() => {
+    const sweep = () =>
+      dispatch(pruneExpiredMessages({ conversationId, now: Date.now() }));
+
+    const interval = setInterval(sweep, 30000);
+    const onVisible = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        sweep();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, [conversationId, dispatch]);
+
   // Auto Read & Unread sync
   useEffect(() => {
     if (messages.length === 0) return;
@@ -630,6 +774,16 @@ const inputRef = useRef(null); // NAYA
     if (lastMessage.isOptimistic) return;
 
     const socket = getSocket();
+
+    if (lastMessage.ephemeral) {
+      socket.emit("message:read", {
+        conversationId,
+        lastMessageId: null,
+        clientMessageId: lastMessage.clientMessageId || null,
+      });
+      return;
+    }
+
     socket.emit("message:read", {
       conversationId,
       lastMessageId: lastMessage.id,
@@ -667,20 +821,24 @@ const inputRef = useRef(null); // NAYA
 
     const socket = getSocket();
     const tempId = `temp-${Date.now()}`;
+    const clientMessageId = isNoStore ? crypto.randomUUID() : null;
+    const replyTo = isNoStore ? null : replyingTo ? { ...replyingTo } : null;
 
     dispatch(
       addOptimisticMessage({
         conversationId,
         message: {
-           status: "sending",
+          status: "sending",
           tempId,
+          clientMessageId,
+          ephemeral: isNoStore,
           isOptimistic: true,
           id: tempId,
           senderId: loggedInUserId,
           type: "text",
           content: text,
           imageUrl: null,
-          replyTo: replyingTo ? { ...replyingTo } : null,
+          replyTo,
           isEdited: false,
           isDeleted: false,
           reactions: [],
@@ -693,8 +851,9 @@ const inputRef = useRef(null); // NAYA
       conversationId: Number(conversationId),
       type: "text",
       content: text,
-      replyToMessageId: replyingTo?.id || null,
+      replyToMessageId: isNoStore ? null : replyingTo?.id || null,
       tempId,
+      clientMessageId,
     });
 
     clearTimeout(typingTimeout);
@@ -760,6 +919,10 @@ const inputRef = useRef(null); // NAYA
   };
 
   const handlePressStart = (message) => {
+    // Reactions / replies / edits depend on messages.id and are disabled
+    // when the conversation does not store messages.
+    if (isNoStore) return;
+
     clearTimeout(pressTimer.current);
     pressTimer.current = setTimeout(() => {
       if (message.senderId === loggedInUserId && !message.isDeleted) {
@@ -783,6 +946,8 @@ const inputRef = useRef(null); // NAYA
   };
 
   const handleTouchEnd = (e, message) => {
+    if (isNoStore) return;
+
     const endX = e.changedTouches[0].clientX;
     const difference = endX - touchStartX.current;
 
@@ -820,7 +985,20 @@ const markAsRead = useCallback(() => {
       const m = messages[i];
       const isIncoming = Number(m.senderId) !== Number(loggedInUserId);
 
-      if (isIncoming && !m.isOptimistic && Number.isFinite(Number(m.id))) {
+      if (!isIncoming || m.isOptimistic) continue;
+
+      if (m.ephemeral && m.clientMessageId) {
+        if (lastReadSentRef.current === m.clientMessageId) return;
+        lastReadSentRef.current = m.clientMessageId;
+        getSocket().emit("message:read", {
+          conversationId,
+          lastMessageId: null,
+          clientMessageId: m.clientMessageId,
+        });
+        return;
+      }
+
+      if (Number.isFinite(Number(m.id))) {
         if (lastReadSentRef.current === m.id) return; // already bhej chuke
         lastReadSentRef.current = m.id;
         getSocket().emit("message:read", { conversationId, lastMessageId: m.id });
@@ -898,7 +1076,9 @@ const markAsRead = useCallback(() => {
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-sm font-bold text-white">{otherUser.fullName}</h1>
           <p className="mt-0.5 flex items-center gap-1.5 text-[10px] text-white/35">
-            {isOtherUserTyping ? (
+            {isNoStore ? (
+              <span className="text-amber-400/80">Messages are not saved</span>
+            ) : isOtherUserTyping ? (
               <span className="text-red-400 font-medium animate-pulse">typing...</span>
             ) : (
               <>
@@ -907,19 +1087,65 @@ const markAsRead = useCallback(() => {
                     isOtherUserOnline ? "bg-emerald-500" : "bg-white/20"
                   }`}
                 />
-                {isOtherUserOnline ? "Active now" : "Offline"}
+                {isOtherUserOnline
+                  ? "Active now"
+                  : otherUser.lastSeenAt
+                  ? formatLastSeen(otherUser.lastSeenAt)
+                  : "Offline"}
               </>
             )}
           </p>
         </div>
 
-        <button
-          type="button"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-white/50 active:scale-90"
-        >
-          <FaEllipsis className="text-sm" />
-        </button>
+        {disappearMode !== "off" && (
+          <span className="flex shrink-0 items-center gap-1 rounded-full bg-white/[0.06] px-2 py-1 text-[9px] text-white/50">
+            <FaClock className="text-[9px]" />
+            {MODE_LABELS[disappearMode] || disappearMode}
+          </span>
+        )}
+
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setMenuOpen((v) => !v)}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-white/50 active:scale-90"
+            aria-label="Chat options"
+          >
+            <FaEllipsis className="text-sm" />
+          </button>
+
+          {menuOpen && (
+            <>
+              <div
+                className="fixed inset-0 z-40"
+                onClick={() => setMenuOpen(false)}
+              />
+              <div className="absolute right-0 top-11 z-50 w-56 overflow-hidden rounded-2xl border border-white/[0.08] bg-[#171717]/95 p-1.5 shadow-2xl backdrop-blur-2xl">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setShowDisappearSheet(true);
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-white/80 transition hover:bg-white/[0.07]"
+                >
+                  <FaClock className="text-xs text-white/50" />
+                  <span className="flex-1">Disappearing messages</span>
+                  <span className="text-[10px] text-white/35">
+                    {MODE_LABELS[disappearMode] || disappearMode}
+                  </span>
+                </button>
+              </div>
+            </>
+          )}
+        </div>
       </header>
+
+      {disappearBanner && (
+        <div className="mx-auto mt-2 w-full max-w-[600px] rounded-xl border border-white/[0.07] bg-white/[0.06] px-3 py-2 text-center text-[11px] text-white/70">
+          {disappearBanner}
+        </div>
+      )}
 
       {/* MESSAGES LIST */}
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
@@ -944,6 +1170,8 @@ const markAsRead = useCallback(() => {
                       Replying to:{" "}
                       {message.replyTo.isDeleted
                         ? "deleted message"
+                        : message.replyTo.isExpired
+                        ? "Message expired"
                         : message.replyTo.content || "📷 Photo"}
                     </div>
                   )}
@@ -1154,7 +1382,13 @@ const markAsRead = useCallback(() => {
     if (e.key === "Enter") sendMessage();
     if (e.key === "Escape" && editingMessage) cancelEdit();
   }}
-  placeholder={editingMessage ? "Edit message..." : "Message..."}
+  placeholder={
+    editingMessage
+      ? "Edit message..."
+      : isNoStore
+      ? "Message (not saved)..."
+      : "Message..."
+  }
   className="min-w-0 flex-1 bg-transparent py-2 text-sm text-white outline-none placeholder:text-white/25"
 />
           </div>
@@ -1173,6 +1407,91 @@ const markAsRead = useCallback(() => {
           </button>
         </div>
       </div>
+
+      {/* DISAPPEARING MESSAGES SHEET */}
+      {showDisappearSheet && (
+        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 px-3 pb-[calc(env(safe-area-inset-bottom)+12px)]">
+          <button
+            type="button"
+            aria-label="Close"
+            className="absolute inset-0"
+            onClick={() => setShowDisappearSheet(false)}
+          />
+
+          <div className="relative z-10 w-full max-w-[600px] overflow-hidden rounded-3xl border border-white/[0.08] bg-[#111111] p-4">
+            <h2 className="text-sm font-bold text-white">
+              Disappearing messages
+            </h2>
+            <p className="mt-1 text-[11px] leading-relaxed text-white/35">
+              New messages in this chat will disappear. Either participant can
+              change this. Existing messages are not affected.
+            </p>
+
+            <div className="mt-3 space-y-1">
+              {DISAPPEAR_OPTIONS.map((option) => (
+                <button
+                  key={option.mode}
+                  type="button"
+                  onClick={() => {
+                    getSocket().emit("conversation:set-disappear", {
+                      conversationId: Number(conversationId),
+                      mode: option.mode,
+                    });
+                    dispatch(
+                      setDisappearMode({
+                        conversationId,
+                        mode: option.mode,
+                      })
+                    );
+                    setShowDisappearSheet(false);
+                  }}
+                  className={`flex w-full items-start gap-3 rounded-2xl px-3 py-3 text-left transition active:scale-[0.99] ${
+                    disappearMode === option.mode
+                      ? "bg-red-500/10"
+                      : "hover:bg-white/[0.05]"
+                  }`}
+                >
+                  <span
+                    className={`mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                      disappearMode === option.mode
+                        ? "border-red-500 bg-red-500"
+                        : "border-white/25"
+                    }`}
+                  >
+                    {disappearMode === option.mode && (
+                      <FaCheck className="text-[8px] text-white" />
+                    )}
+                  </span>
+
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-white/90">
+                      {option.label}
+                    </span>
+                    <span className="mt-0.5 block text-[11px] text-white/35">
+                      {option.description}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {isNoStore && (
+              <p className="mt-3 rounded-xl bg-amber-500/10 px-3 py-2 text-[10px] text-amber-400/80">
+                Reactions, replies, edits and image sending are disabled while
+                messages are not saved.
+              </p>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowDisappearSheet(false)}
+              className="mt-3 w-full rounded-2xl bg-white/[0.06] py-3 text-sm font-semibold text-white/70 active:scale-[0.99]"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

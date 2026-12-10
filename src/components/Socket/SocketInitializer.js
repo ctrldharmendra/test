@@ -75,6 +75,17 @@ useEffect(() => {
 
         const handleIncomingMessage = (message) => {
       if (Number(message.senderId) === Number(loggedInUserId)) return;
+
+      // no_store messages live only in the ephemeral buffer until this ack.
+      if (message.ephemeral) {
+        if (message.clientMessageId) {
+          socket.emit("message:ack-ephemeral", {
+            clientMessageId: message.clientMessageId,
+          });
+        }
+        return;
+      }
+
       socket.emit("message:ack-delivered", {
         conversationId: message.conversationId,
         messageId: message.id,

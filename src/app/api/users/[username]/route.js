@@ -2,6 +2,15 @@ import { NextResponse } from "next/server";
 import db from "../../../../lib/db";
 import authenticateAccessToken from "@/lib/authenticateAccessToken";
 import { getUserFromToken } from "@/lib/getUserFromToken";
+import {
+  PRIVACY_JOIN_SQL,
+  PRIVACY_COLUMNS_SQL,
+  flagsFromRow,
+  applyPrivacy,
+  isRestrictedViewer,
+  getFriendship,
+  friendshipState,
+} from "@/lib/privacy";
 
 // get user by username 
 export async function GET(request, { params }) {
@@ -73,6 +82,9 @@ let connection;
         u.gender,
         u.dob,
         u.dp,
+        u.is_last_seen_visible,
+        u.last_seen_at,
+        ${PRIVACY_COLUMNS_SQL},
 
             (
       SELECT COUNT(*)
@@ -121,9 +133,11 @@ if (hasMyLocation) {
     userQuery += `
       FROM users u
       LEFT JOIN user_locations ul ON ul.user_id = u.id
+      ${PRIVACY_JOIN_SQL}
       WHERE u.username = ?
       LIMIT 1
     `;
+    userQueryParams.push(loggedInUserId, loggedInUserId);
     userQueryParams.push(username);
 
     const [userRows] = await connection.execute(userQuery, userQueryParams);
@@ -140,6 +154,36 @@ if (hasMyLocation) {
     const targetUserId = targetUser.id;
 
     // ==========================================
+    // 2b. PRIVACY / FRIENDSHIP
+    // ==========================================
+
+    const privacyFlags = flagsFromRow(targetUser, targetUserId);
+    const restricted = isRestrictedViewer(
+      loggedInUserId,
+      targetUserId,
+      privacyFlags
+    );
+    const postsHidden = restricted && privacyFlags.hidePosts;
+
+    const friendshipRow = await getFriendship(loggedInUserId, targetUserId);
+    const friendship = friendshipState(friendshipRow, loggedInUserId);
+
+    // Symmetric last-seen: both the viewer and the target must allow it.
+    const [viewerLastSeenRows] = await connection.execute(
+      `SELECT is_last_seen_visible FROM users WHERE id = ? LIMIT 1`,
+      [loggedInUserId]
+    );
+    const viewerLastSeenVisible = Boolean(
+      viewerLastSeenRows[0]?.is_last_seen_visible
+    );
+    const lastSeenAt =
+      Number(loggedInUserId) === Number(targetUserId)
+        ? targetUser.last_seen_at || null
+        : viewerLastSeenVisible && Number(targetUser.is_last_seen_visible) === 1
+        ? targetUser.last_seen_at || null
+        : null;
+
+    // ==========================================
     // 3. PAGINATION
     // ==========================================
 
@@ -149,41 +193,43 @@ if (hasMyLocation) {
     const offset = (page - 1) * limit;
 
     // ==========================================
-    // 4. GET USER'S POSTS (unchanged)
+    // 4. GET USER'S POSTS (unless hidden)
     // ==========================================
 
-    const [posts] = await connection.execute(
-      `
-        SELECT
-          p.id,
-          p.user_id,
-          p.caption,
-          p.image_url,
-          p.created_at,
+    const [posts] = postsHidden
+      ? [[]]
+      : await connection.execute(
+          `
+            SELECT
+              p.id,
+              p.user_id,
+              p.caption,
+              p.image_url,
+              p.created_at,
 
-          u.username,
-          u.fullname,
-          u.dp,
+              u.username,
+              u.fullname,
+              u.dp,
 
-          COUNT(DISTINCT pl.id) AS like_count,
+              COUNT(DISTINCT pl.id) AS like_count,
 
-          MAX(CASE WHEN pl.user_id = ? THEN 1 ELSE 0 END) AS liked_by_me
+              MAX(CASE WHEN pl.user_id = ? THEN 1 ELSE 0 END) AS liked_by_me
 
-        FROM posts p
-        INNER JOIN users u ON u.id = p.user_id
-        LEFT JOIN post_likes pl ON pl.post_id = p.id
+            FROM posts p
+            INNER JOIN users u ON u.id = p.user_id
+            LEFT JOIN post_likes pl ON pl.post_id = p.id
 
-        WHERE p.user_id = ?
+            WHERE p.user_id = ?
 
-        GROUP BY
-          p.id, p.user_id, p.caption, p.image_url, p.created_at,
-          u.username, u.fullname, u.dp
+            GROUP BY
+              p.id, p.user_id, p.caption, p.image_url, p.created_at,
+              u.username, u.fullname, u.dp
 
-        ORDER BY p.created_at DESC
-        LIMIT ? OFFSET ?
-      `,
-      [loggedInUserId, targetUserId, limit, offset]
-    );
+            ORDER BY p.created_at DESC
+            LIMIT ? OFFSET ?
+          `,
+          [loggedInUserId, targetUserId, limit, offset]
+        );
 
     // ==========================================
     // 5. FORMAT POSTS
@@ -323,40 +369,51 @@ const [recentNotif] = await connection.execute(
     // 6. RESPONSE
     // ==========================================
 
+    const baseUser = {
+      id: targetUser.id,
+      username: targetUser.username,
+      fullName: targetUser.fullname,
+      // Email is only ever returned to its owner.
+      email:
+        Number(loggedInUserId) === Number(targetUserId)
+          ? targetUser.email
+          : null,
+      gender: targetUser.gender,
+      dob: targetUser.dob,
+      age: targetUser.age !== null ? Number(targetUser.age) : null,
+      image: targetUser.dp,
+      dpLikeCount: Number(targetUser.dp_like_count),
+      dpLikedByMe: Boolean(targetUser.dp_liked_by_me),
+      isOnline: global.onlineUsers?.has(targetUser.id) ?? false,
+
+      location: targetUser.display_name || null,
+      latitude:
+        targetUser.latitude !== null ? Number(targetUser.latitude) : null,
+      longitude:
+        targetUser.longitude !== null ? Number(targetUser.longitude) : null,
+
+      distance:
+        hasMyLocation && targetUser.distance !== undefined
+          ? Number(Number(targetUser.distance).toFixed(1))
+          : null,
+
+      lastSeenAt,
+    };
+
+    const maskedUser = applyPrivacy(baseUser, loggedInUserId, privacyFlags);
+
     return NextResponse.json(
       {
         success: true,
 
-        user: {
-          id: targetUser.id,
-          username: targetUser.username,
-          fullName: targetUser.fullname,
-          email: targetUser.email,
-          gender: targetUser.gender,
-          dob: targetUser.dob,
-          age: targetUser.age !== null ? Number(targetUser.age) : null,
-          image: targetUser.dp,
-          dpLikeCount: Number(targetUser.dp_like_count),
-dpLikedByMe: Boolean(targetUser.dp_liked_by_me),
-  isOnline: global.onlineUsers?.has(targetUser.id) ?? false,
+        user: maskedUser,
 
-          location: targetUser.display_name || null,
-          latitude:
-            targetUser.latitude !== null ? Number(targetUser.latitude) : null,
-          longitude:
-            targetUser.longitude !== null
-              ? Number(targetUser.longitude)
-              : null,
-
-          distance:
-            hasMyLocation && targetUser.distance !== undefined
-              ? Number(Number(targetUser.distance).toFixed(1))
-              : null,
-        },
+        friendship,
 
         page,
         count: formattedPosts.length,
-        posts: formattedPosts,
+        posts: postsHidden ? [] : formattedPosts,
+        postsHidden: Boolean(postsHidden),
       },
       { status: 200 }
     );
