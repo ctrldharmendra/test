@@ -63,9 +63,18 @@ class SessionStore {
   static Future<void> captureCookies(List<String>? setCookieHeaders) async {
     if (setCookieHeaders == null || setCookieHeaders.isEmpty) return;
 
-    var changed = false;
+        var changed = false;
+    // Some servers (and proxies) collapse multiple Set-Cookie headers into a
+    // single comma-joined string. Split those back apart so neither cookie is
+    // dropped (dropping refreshToken is what caused the silent logouts).
+    final expanded = <String>[];
     for (final header in setCookieHeaders) {
-      final firstPart = header.split(';').first.trim();
+      expanded.addAll(
+        header.split(RegExp(r',\s*(?=[A-Za-z0-9_]+=)')),
+      );
+    }
+    for (final header in expanded) {
+      final firstPart = header.split(';').first.trim();
       final separator = firstPart.indexOf('=');
       if (separator <= 0) continue;
 

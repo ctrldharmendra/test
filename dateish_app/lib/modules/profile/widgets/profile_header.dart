@@ -60,6 +60,8 @@ class ProfileHeader extends StatelessWidget {
           Text(
             user.fullName.isEmpty ? user.username : user.fullName,
             textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontSize: 19,
               fontWeight: FontWeight.w700,
@@ -69,6 +71,8 @@ class ProfileHeader extends StatelessWidget {
           const SizedBox(height: 3),
           Text(
             '@${user.username}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 12,
               color: Colors.white.withValues(alpha: 0.5),
@@ -78,6 +82,8 @@ class ProfileHeader extends StatelessWidget {
             const SizedBox(height: 3),
             Text(
               user.email,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 11,
                 color: Colors.white.withValues(alpha: 0.35),
@@ -91,13 +97,36 @@ class ProfileHeader extends StatelessWidget {
             alignment: WrapAlignment.center,
             children: [
               if (user.age != null) _Chip(label: '${user.age} yrs'),
-              if (user.gender.isNotEmpty) _Chip(label: _titleCase(user.gender)),
-              if (location.isNotEmpty)
-                _Chip(label: location, icon: Icons.location_on_outlined),
+              if (user.gender.isNotEmpty)
+                _Chip(label: _titleCase(user.gender)),
               if (distance.isNotEmpty)
                 _Chip(label: distance, icon: Icons.near_me_outlined),
             ],
           ),
+          if (location.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Icon(
+                  Icons.location_on_outlined,
+                  size: 12,
+                  color: Colors.white.withValues(alpha: 0.5),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    location,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.white.withValues(alpha: 0.6),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.symmetric(vertical: 14),
@@ -155,28 +184,36 @@ class _Chip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: AppColors.border(0.06),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.border(0.08)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 11, color: Colors.white.withValues(alpha: 0.5)),
-            const SizedBox(width: 4),
-          ],
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 10.5,
-              color: Colors.white.withValues(alpha: 0.7),
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 260),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: AppColors.border(0.06),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.border(0.08)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 11, color: Colors.white.withValues(alpha: 0.5)),
+              const SizedBox(width: 4),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                softWrap: true,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  color: Colors.white.withValues(alpha: 0.7),
+                ),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

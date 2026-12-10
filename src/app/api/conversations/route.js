@@ -21,8 +21,26 @@ export async function GET(request) {
     const loggedInUser = await getUserFromToken();
     const loggedInUserId = loggedInUser?.userId;
 
-    const [conversations] = await db.execute(
-      `
+    // Optional pagination. Without `limit` the endpoint keeps returning every
+    // conversation, which is what the web chat page relies on; the mobile app
+    // asks for small pages and loads more while scrolling.
+    const { searchParams } = new URL(request.url);
+    const limitParam = searchParams.get("limit");
+    const paginated = limitParam !== null && limitParam !== "";
+    const limit = paginated
+      ? Math.min(50, Math.max(1, Number(limitParam) || 20))
+      : null;
+    const page = Math.max(1, Number(searchParams.get("page")) || 1);
+
+    const queryParams = [
+      loggedInUserId,
+      loggedInUserId,
+      loggedInUserId,
+      loggedInUserId,
+      loggedInUserId,
+    ];
+
+    let query = `
         SELECT
           c.id AS conversation_id,
           c.last_message_at,
@@ -106,15 +124,15 @@ export async function GET(request) {
           ON react_user.id = c.last_reaction_user_id
 
         ORDER BY c.last_message_at DESC
-      `,
-      [
-        loggedInUserId,
-        loggedInUserId,
-        loggedInUserId,
-        loggedInUserId,
-        loggedInUserId,
-      ]
-    );
+      `;
+
+    if (paginated) {
+      // One extra row tells us whether another page exists.
+      query += " LIMIT ? OFFSET ?";
+      queryParams.push(limit + 1, (page - 1) * limit);
+    }
+
+    const [conversations] = await db.execute(query, queryParams);
 
     // Symmetric last seen: the viewer's own flag is fetched once.
     const [viewerRows] = await db.execute(
@@ -125,7 +143,10 @@ export async function GET(request) {
       viewerRows[0]?.is_last_seen_visible
     );
 
-    const formatted = conversations.map((c) => ({
+    const hasMore = paginated && conversations.length > limit;
+    const rows = hasMore ? conversations.slice(0, limit) : conversations;
+
+    const formatted = rows.map((c) => ({
       disappearMode: c.disappear_mode || "off",
       conversationId: c.conversation_id,
       lastMessageAt: c.last_message_at,
@@ -182,7 +203,13 @@ export async function GET(request) {
     }));
 
     return NextResponse.json(
-      { success: true, count: formatted.length, conversations: formatted },
+      {
+        success: true,
+        count: formatted.length,
+        conversations: formatted,
+        page,
+        hasMore,
+      },
       { status: 200 }
     );
   } catch (error) {

@@ -142,6 +142,7 @@ class _SignupPageState extends State<SignupPage> {
   */
   @override
   Widget build(BuildContext context) {
+    // Manual sign-up is hidden for now; only "Continue with Google".
     return Scaffold(
       backgroundColor: AppColors.lightBackground,
       appBar: AppBar(
@@ -160,28 +161,32 @@ class _SignupPageState extends State<SignupPage> {
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
           child: Column(
               children: [
+                const Text(
+                  'Create your account with Google',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+                const SizedBox(height: 24),
                 SizedBox(
+                  height: 50,
                   width: double.infinity,
                   child: OutlinedButton.icon(
-                    onPressed: () async {
-                      final result =
-                          await Get.find<AuthController>().signInWithGoogle();
-                      if (result != null && result.isNewUser && mounted) {
-                        Get.toNamed(
-                          AppRoutes.googleComplete,
-                          arguments: {
-                            'pendingSignupToken': result.pendingSignupToken,
-                            'prefill': result.prefill,
-                          },
-                        );
-                      }
-                    },
-                    icon: const GoogleLogo(size: 14),
+                    onPressed: _google,
+                    icon: const GoogleLogo(),
+                    label: const Text(
+                      'Continue with Google',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
                     style: OutlinedButton.styleFrom(
                       backgroundColor: Colors.white,
-                      foregroundColor: const Color(0xFF334155),
                       side: const BorderSide(color: Color(0xFFE2E8F0)),
-                      padding: const EdgeInsets.symmetric(vertical: 14),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
@@ -661,6 +666,16 @@ class _SignupPageState extends State<SignupPage> {
         const Text(
           'Get your current location or search for it manually.',
           style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Warning: you cannot change your location after signing up, so '
+          'choose the correct one.',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: Colors.red,
+          ),
         ),
         const SizedBox(height: 16),
 

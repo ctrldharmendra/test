@@ -9,6 +9,7 @@ import '../../core/widgets/avatar.dart';
 import '../../core/widgets/skeletons.dart';
 import '../../core/widgets/state_views.dart';
 import '../../data/models/notification_model.dart';
+import '../../data/repositories/friend_repository.dart';
 import '../../data/repositories/notification_repository.dart';
 import '../../routes/app_routes.dart';
 import 'notifications_controller.dart';
@@ -22,6 +23,7 @@ class NotificationsPage extends StatelessWidget {
       () => NotificationsController(
         Get.find<NotificationRepository>(),
         Get.find<SocketService>(),
+        Get.find<FriendRepository>(),
       ),
     );
 
@@ -127,6 +129,19 @@ class NotificationsPage extends StatelessWidget {
                       final notification = items[index];
                       return _NotificationTile(
                         notification: notification,
+                        onAccept: () => controller.respondToFriendRequest(
+                          notification,
+                          'accept',
+                        ),
+                        onReject: () async {
+                          final days = await _pickCooldown(context);
+                          if (days == null) return;
+                          await controller.respondToFriendRequest(
+                            notification,
+                            'reject',
+                            cooldownDays: days,
+                          );
+                        },
                         onTap: () {
                           controller.markRead(notification);
                           if (notification.type == 'like' &&
@@ -199,11 +214,102 @@ class _FilterChip extends StatelessWidget {
   }
 }
 
+Future<int?> _pickCooldown(BuildContext context) {
+  var days = 7;
+  const options = [1, 3, 7, 14, 30];
+
+  return showModalBottomSheet<int>(
+    context: context,
+    backgroundColor: AppColors.menu,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+    ),
+    builder: (sheetContext) => StatefulBuilder(
+      builder: (context, setSheetState) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Reject friend request',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'They cannot send a new request until the time you choose ends.',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Colors.white.withValues(alpha: 0.45),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: options
+                    .map(
+                      (option) => GestureDetector(
+                        onTap: () => setSheetState(() => days = option),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: days == option
+                                ? Colors.white
+                                : AppColors.border(0.08),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            '$option day${option == 1 ? '' : 's'}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: days == option ? Colors.black : Colors.white70,
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.accent,
+                  ),
+                  onPressed: () => Navigator.pop(sheetContext, days),
+                  child: Text(
+                    'Reject · allow request after $days day${days == 1 ? '' : 's'}',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class _NotificationTile extends StatelessWidget {
-  const _NotificationTile({required this.notification, required this.onTap});
+  const _NotificationTile({
+    required this.notification,
+    required this.onTap,
+    this.onAccept,
+    this.onReject,
+  });
 
   final AppNotification notification;
   final VoidCallback onTap;
+  final VoidCallback? onAccept;
+  final VoidCallback? onReject;
 
   IconData get _icon {
     switch (notification.type) {
@@ -213,6 +319,11 @@ class _NotificationTile extends StatelessWidget {
         return Icons.camera_alt;
       case 'profile_view':
         return Icons.visibility;
+      case 'friend_request':
+      case 'friend_accepted':
+        return Icons.person_add_alt_1;
+      case 'friend_rejected':
+        return Icons.person_off_outlined;
       default:
         return Icons.notifications;
     }
@@ -226,6 +337,11 @@ class _NotificationTile extends StatelessWidget {
         return AppColors.pink;
       case 'profile_view':
         return const Color(0xFF38BDF8);
+      case 'friend_request':
+      case 'friend_accepted':
+        return AppColors.pink;
+      case 'friend_rejected':
+        return Colors.white70;
       default:
         return Colors.white70;
     }
@@ -321,6 +437,55 @@ class _NotificationTile extends StatelessWidget {
                 ],
               ],
             ),
+            if (notification.isFriendRequest && onAccept != null) ...[
+              const SizedBox(width: 8),
+              Column(
+                children: [
+                  GestureDetector(
+                    onTap: onAccept,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.accent,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Text(
+                        'Accept',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  GestureDetector(
+                    onTap: onReject,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.border(0.08),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        'Reject',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white.withValues(alpha: 0.7),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

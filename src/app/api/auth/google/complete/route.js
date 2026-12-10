@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import jwt from "jsonwebtoken";
 import db from "../../../../../lib/db";
+import { meetsMinimumAge } from "@/lib/age";
 
 export async function POST(request) {
   let connection;
@@ -42,6 +43,13 @@ export async function POST(request) {
     if (!username || !gender || !dob) {
       return NextResponse.json(
         { success: false, message: "Required fields are missing" },
+        { status: 400 }
+      );
+    }
+
+    if (!meetsMinimumAge(dob)) {
+      return NextResponse.json(
+        { success: false, message: "You must be 17 years old or older to register" },
         { status: 400 }
       );
     }
@@ -103,8 +111,14 @@ export async function POST(request) {
 
     const accessToken = jwt.sign(
       { userId, username },
-      process.env.JWT_SECRET,
-      { expiresIn: "7d" }
+      process.env.ACCESS_TOKEN_SECRET,
+      { expiresIn: process.env.ACCESS_TOKEN_EXPIRATION || "1h" }
+    );
+
+    const refreshToken = jwt.sign(
+      { userId, username },
+      process.env.REFRESH_TOKEN_SECRET,
+      { expiresIn: "30d" }
     );
 
     const response = NextResponse.json(
@@ -116,7 +130,15 @@ export async function POST(request) {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
-      maxAge: 7 * 24 * 60 * 60,
+      maxAge: 30 * 24 * 60 * 60,
+      path: "/",
+    });
+
+    response.cookies.set("refreshToken", refreshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: 30 * 24 * 60 * 60,
       path: "/",
     });
 

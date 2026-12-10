@@ -101,7 +101,7 @@ export async function POST(request) {
         );
       }
 
-      // rejected -> re-request allowed only after 7 days
+      // rejected -> re-request allowed only after the rejecter's cooldown
     }
 
     connection = await db.getConnection();
@@ -113,12 +113,12 @@ export async function POST(request) {
       const [reRequest] = await connection.execute(
         `UPDATE friendships
             SET requester_id = ?, addressee_id = ?, status = 'pending',
-                responded_at = NULL, created_at = NOW()
+                responded_at = NULL, re_request_after = NULL, created_at = NOW()
           WHERE id = ?
             AND status = 'rejected'
             AND (
-              responded_at IS NULL
-              OR responded_at <= NOW() - INTERVAL 7 DAY
+              re_request_after IS NULL
+              OR re_request_after <= NOW()
             )`,
         [loggedInUserId, targetUserId, existing.id]
       );
@@ -127,17 +127,37 @@ export async function POST(request) {
         await connection.rollback();
 
         const [cooldownRows] = await db.execute(
-          `SELECT DATE_ADD(responded_at, INTERVAL 7 DAY) AS next_request_at
+          `SELECT re_request_after AS next_request_at
              FROM friendships WHERE id = ? LIMIT 1`,
           [existing.id]
         );
+
+        const nextRequestAt = cooldownRows[0]?.next_request_at || null;
+        const next = nextRequestAt ? new Date(nextRequestAt) : null;
+        const daysRemaining =
+          next && !Number.isNaN(next.getTime())
+            ? Math.max(0, Math.ceil((next.getTime() - Date.now()) / 86400000))
+            : null;
 
         return NextResponse.json(
           {
             success: false,
             code: "FRIEND_REQUEST_COOLDOWN",
-            message: "You can send another request 7 days after the response",
-            nextRequestAt: cooldownRows[0]?.next_request_at || null,
+            message: daysRemaining
+              ? `You can send another request in ${daysRemaining} day${
+                  daysRemaining === 1 ? "" : "s"
+                }`
+              : "You can send another request later",
+            nextRequestAt,
+            daysRemaining,
+            friendship: {
+              status: "rejected",
+              friendshipId: existing.id,
+              isRequester: Number(existing.requester_id) === Number(loggedInUserId),
+              reRequestAfter: nextRequestAt,
+              canReRequest: false,
+              daysRemaining,
+            },
           },
           { status: 403 }
         );
@@ -168,6 +188,9 @@ export async function POST(request) {
                     ? "pending_sent"
                     : "pending_received",
                 friendshipId: duplicate?.id || null,
+                isRequester:
+                  Boolean(duplicate) &&
+                  Number(duplicate.requester_id) === Number(loggedInUserId),
               },
             },
             { status: 200 }
@@ -218,7 +241,7 @@ export async function POST(request) {
       {
         success: true,
         message: "Friend request sent",
-        friendship: { status: "pending_sent", friendshipId },
+        friendship: { status: "pending_sent", friendshipId, isRequester: true },
       },
       { status: 201 }
     );

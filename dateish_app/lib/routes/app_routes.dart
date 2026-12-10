@@ -21,6 +21,7 @@ class AppRoutes {
   static const String profile = '/profile';
   static const String userProfile = '/user';
   static const String settings = '/settings';
+  static const String editProfile = '/profile/edit';
 }
 
 /// Index of each tab inside the home shell.

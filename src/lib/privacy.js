@@ -56,7 +56,8 @@ export async function getFriendship(viewerId, targetId) {
   if (!viewerId || !targetId) return null;
 
   const [rows] = await db.execute(
-    `SELECT id, requester_id, addressee_id, status, responded_at, created_at
+    `SELECT id, requester_id, addressee_id, status, responded_at,
+            re_request_after, created_at
        FROM friendships
       WHERE user_low_id = LEAST(?, ?)
         AND user_high_id = GREATEST(?, ?)
@@ -65,6 +66,48 @@ export async function getFriendship(viewerId, targetId) {
   );
 
   return rows[0] || null;
+}
+
+// A rejected request blocks new requests until `re_request_after`.
+// NULL means no cooldown was recorded, so a new request is allowed.
+export const DEFAULT_RE_REQUEST_COOLDOWN_DAYS = 7;
+export const MAX_RE_REQUEST_COOLDOWN_DAYS = 365;
+
+export function parseCooldownDays(value, fallback = DEFAULT_RE_REQUEST_COOLDOWN_DAYS) {
+  if (value === undefined || value === null || value === "") return fallback;
+
+  const days = Number(value);
+
+  if (
+    !Number.isInteger(days) ||
+    days < 1 ||
+    days > MAX_RE_REQUEST_COOLDOWN_DAYS
+  ) {
+    return null;
+  }
+
+  return days;
+}
+
+export function reRequestInfo(friendship) {
+  if (!friendship || friendship.status !== "rejected") return null;
+
+  const raw = friendship.re_request_after;
+  const next = raw ? new Date(raw) : null;
+
+  // NULL means no cooldown was recorded, which is the same rule the
+  // request route applies.
+  if (!next || Number.isNaN(next.getTime())) {
+    return { reRequestAfter: null, canReRequest: true, daysRemaining: 0 };
+  }
+
+  const msLeft = next.getTime() - Date.now();
+
+  return {
+    reRequestAfter: next.toISOString(),
+    canReRequest: msLeft <= 0,
+    daysRemaining: Math.max(0, Math.ceil(msLeft / 86400000)),
+  };
 }
 
 export function friendshipState(friendship, viewerId) {
@@ -79,7 +122,13 @@ export function friendshipState(friendship, viewerId) {
         : "pending_received";
   }
 
-  return { status, friendshipId: friendship.id };
+  return {
+    status,
+    friendshipId: friendship.id,
+    // Lets the UI tell the requester apart from the person who rejected.
+    isRequester: Number(friendship.requester_id) === Number(viewerId),
+    ...(reRequestInfo(friendship) || {}),
+  };
 }
 
 // ------------------------------------------------------------

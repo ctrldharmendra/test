@@ -34,6 +34,7 @@ const [notifications] = await db.execute(
       n.created_at AS created_at,
       n.friendship_id AS friendship_id,
       f.status AS friendship_status,
+      f.re_request_after AS friendship_re_request_after,
         u.id AS user_id,
       u.username AS username,
       u.fullname AS fullname,
@@ -76,7 +77,11 @@ const [notifications] = await db.execute(
             ? "/default-avatar.png"
             : n.dp,
         friendship: n.friendship_id
-          ? { id: n.friendship_id, status: n.friendship_status }
+          ? {
+              id: n.friendship_id,
+              status: n.friendship_status,
+              reRequestAfter: n.friendship_re_request_after || null,
+            }
           : null,
       };
     });

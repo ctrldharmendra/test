@@ -1,4 +1,12 @@
+import '../../core/utils/app_date.dart';
 import 'json_utils.dart';
+
+/// "Dec 17, 2026" for the friend-request cooldown copy.
+String? formatReRequestDate(String? value) {
+  if (value == null || value.isEmpty) return null;
+  final formatted = AppDate.longDate(value);
+  return formatted.isEmpty ? null : formatted;
+}
 
 /// Row of GET /api/notifications.
 class AppNotification {
@@ -14,6 +22,9 @@ class AppNotification {
     required this.username,
     required this.fullName,
     required this.image,
+    this.friendshipId,
+    this.friendshipStatus,
+    this.reRequestAfter,
   });
 
   final int id;
@@ -30,8 +41,17 @@ class AppNotification {
   final String fullName;
   final String image;
 
-  factory AppNotification.fromJson(Map<String, dynamic> json) =>
-      AppNotification(
+  /// Friend request attached to this notification (null for other types).
+  final int? friendshipId;
+  final String? friendshipStatus;
+  final String? reRequestAfter;
+
+  bool get isFriendRequest =>
+      type == 'friend_request' && (friendshipStatus ?? 'pending') == 'pending';
+
+  factory AppNotification.fromJson(Map<String, dynamic> json) {
+    final friendship = asMap(json['friendship']);
+    return AppNotification(
         id: asInt(json['not_id']),
         actorId: asInt(json['actor_id']),
         type: asString(json['type']),
@@ -43,9 +63,20 @@ class AppNotification {
         username: asString(json['username']),
         fullName: asString(json['fullname']),
         image: asString(json['dp']),
+        friendshipId: asIntOrNull(json['friendship_id'] ?? friendship['id']),
+        friendshipStatus: asStringOrNull(
+          json['friendship_status'] ?? friendship['status'],
+        ),
+        reRequestAfter: asStringOrNull(friendship['reRequestAfter']),
       );
+  }
 
-  AppNotification copyWith({bool? isRead, bool? isSeen}) => AppNotification(
+  AppNotification copyWith({
+    bool? isRead,
+    bool? isSeen,
+    String? friendshipStatus,
+    String? reRequestAfter,
+  }) => AppNotification(
         id: id,
         actorId: actorId,
         type: type,
@@ -57,6 +88,9 @@ class AppNotification {
         username: username,
         fullName: fullName,
         image: image,
+        friendshipId: friendshipId,
+        friendshipStatus: friendshipStatus ?? this.friendshipStatus,
+        reRequestAfter: reRequestAfter ?? this.reRequestAfter,
       );
 
   /// Notification copy shown in the list and in pushed alerts.
@@ -74,6 +108,20 @@ class AppNotification {
         return 'liked your profile picture';
       case 'profile_view':
         return 'Viewed your profile';
+      case 'friend_request':
+        if (friendshipStatus == 'accepted') return 'is now your friend';
+        if (friendshipStatus == 'rejected') {
+          return 'your friend request was declined';
+        }
+        return 'sent you a friend request';
+      case 'friend_accepted':
+        return 'accepted your friend request';
+      case 'friend_rejected': {
+        final date = formatReRequestDate(reRequestAfter);
+        return date == null
+            ? 'rejected your friend request'
+            : 'rejected your friend request. You can request again on $date';
+      }
       default:
         return 'interacted with your post';
     }

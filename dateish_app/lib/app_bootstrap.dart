@@ -9,6 +9,7 @@ import 'data/repositories/auth_repository.dart';
 import 'data/repositories/chat_repository.dart';
 import 'data/repositories/discover_repository.dart';
 import 'data/repositories/feed_repository.dart';
+import 'data/repositories/friend_repository.dart';
 import 'data/repositories/notification_repository.dart';
 import 'modules/auth/auth_controller.dart';
 import 'modules/auth/signup/signup_controller.dart';
@@ -30,6 +31,7 @@ Future<void> bootstrapDependencies() async {
   Get.put(ChatRepository(api));
   Get.put(FeedRepository(api));
   Get.put(DiscoverRepository(api));
+  Get.put(FriendRepository(api));
   Get.put(NotificationRepository(api));
   Get.put(SearchHistoryRepository(api));
   Get.put(SettingsRepository(api));

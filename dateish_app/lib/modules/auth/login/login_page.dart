@@ -3,7 +3,6 @@ import 'package:get/get.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/google_logo.dart';
-import '../../../core/widgets/server_address_button.dart';
 import '../../../routes/app_routes.dart';
 import '../auth_controller.dart';
 
@@ -25,6 +24,7 @@ class _LoginPageState extends State<LoginPage> {
     _password.dispose();
     super.dispose();
   }
+
 
   Future<void> _google() async {
     final result = await _auth.signInWithGoogle();
@@ -59,23 +59,30 @@ class _LoginPageState extends State<LoginPage> {
             child: _glow(const Color(0xFFD946EF).withValues(alpha: 0.1), 280),
           ),
           SafeArea(
-            child: Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+                        child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: MediaQuery.of(context).size.height - 48,
+                ),
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.center,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+
                   const SizedBox(height: 16),
                   // Logo
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Image.asset(
-                        'assets/dateishLogo.png',
-                        width: 48,
-                        height: 48,
-                        fit: BoxFit.contain,
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(16),
+                        child: Image.asset(
+                          'assets/dateishLogo.png',
+                          width: 48,
+                          height: 48,
+                          fit: BoxFit.cover,
+                        ),
                       ),
                       const SizedBox(width: 10),
                       RichText(
@@ -134,109 +141,8 @@ class _LoginPageState extends State<LoginPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        /* Default email/password login commented out for now.
-                        Obx(
-                          () => AppTextField(
-                            controller: _email,
-                            label: 'Email address',
-                            hint: 'Enter your email',
-                            icon: Icons.mail_outline,
-                            keyboardType: TextInputType.emailAddress,
-                            textInputAction: TextInputAction.next,
-                            enabled: !_auth.loading.value,
-                          ),
-                        ),
-                        const SizedBox(height: 18),
-                        Obx(
-                          () => AppTextField(
-                            controller: _password,
-                            label: 'Password',
-                            hint: 'Enter your password',
-                            icon: Icons.lock_outline,
-                            obscure: !_showPassword,
-                            textInputAction: TextInputAction.done,
-                            onSubmitted: (_) => _submit(),
-                            enabled: !_auth.loading.value,
-                            suffix: GestureDetector(
-                              onTap: () => setState(
-                                () => _showPassword = !_showPassword,
-                              ),
-                              child: Icon(
-                                _showPassword
-                                    ? Icons.visibility_off
-                                    : Icons.visibility,
-                                size: 14,
-                                color: Colors.white.withValues(alpha: 0.35),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton(
-                            onPressed: () =>
-                                AppToast.info(
-                                  title: 'Under development',
-                                  message:
-                                      'Password reset is not available yet.',
-                                ),
-                            style: TextButton.styleFrom(
-                              padding: EdgeInsets.zero,
-                              minimumSize: const Size(0, 32),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            child: const Text(
-                              'Forgot password?',
-                              style: TextStyle(
-                                color: AppColors.rose,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Obx(
-                          () => AppButton(
-                            label: 'Login to Connect',
-                            gradient: true,
-                            icon: Icons.arrow_forward,
-                            loading: _auth.loading.value,
-                            loadingLabel: 'Logging in...',
-                            height: 54,
-                            onPressed: _auth.loading.value ? null : _submit,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Container(
-                                height: 1,
-                                color: Colors.white.withValues(alpha: 0.1),
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 10),
-                              child: Text(
-                                'OR',
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.3),
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ),
-                            Expanded(
-                              child: Container(
-                                height: 1,
-                                color: Colors.white.withValues(alpha: 0.1),
-                              ),
-                            ),
-                          ],
-                        ),
-                        */
-                        const SizedBox(height: 16),
+                        // Manual email/password sign-in is hidden for now;
+                        // only "Continue with Google" is available.
                         Obx(
                           () => _GoogleButton(
                             loading: _auth.googleLoading.value,
@@ -255,7 +161,7 @@ class _LoginPageState extends State<LoginPage> {
                               ),
                             ),
                             GestureDetector(
-                              onTap: () => Get.toNamed(AppRoutes.signup),
+                              onTap: () => _google(),
                               child: const Text(
                                 'Create account',
                                 style: TextStyle(
@@ -281,7 +187,7 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  const Center(child: ServerAddressButton()),
+                                    // const Center(child: ServerAddressButton()),
                 ],
               ),
             ),

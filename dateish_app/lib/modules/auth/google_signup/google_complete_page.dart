@@ -111,6 +111,12 @@ class _GoogleCompletePageState extends State<GoogleCompletePage> {
       return;
     }
 
+    final ageError = SignupController.validateAge(_signup.dob.value);
+    if (ageError != null) {
+      AppToast.error(ageError);
+      return;
+    }
+
     await _signup.submitGoogle(
       username: _username.text.trim(),
       genderValue: _signup.gender.value,

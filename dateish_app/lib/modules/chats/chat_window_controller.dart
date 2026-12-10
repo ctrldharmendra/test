@@ -49,6 +49,9 @@ class ChatWindowController extends GetxController {
   final RxBool otherTyping = false.obs;
   final RxBool otherOnline = false.obs;
 
+  /// Disappearing messages mode of this conversation (`off`/`5h`/`12h`/`24h`).
+  final RxString disappearMode = 'off'.obs;
+
   final List<StreamSubscription<Map<String, dynamic>>> _subs = [];
   final Map<String, Timer> _sendTimers = {};
   Timer? _typingStopTimer;
@@ -68,6 +71,9 @@ class ChatWindowController extends GetxController {
     _subs.add(_socket.on('message:reacted').listen(_onReacted));
     _subs.add(_socket.on('typing:update').listen(_onTyping));
     _subs.add(_socket.on('message:error').listen(_onError));
+    _subs.add(
+      _socket.on('conversation:disappear-updated').listen(_onDisappearUpdated),
+    );
     _subs.add(_socket.on(SocketService.appResumedEvent).listen((_) {
       refreshQuietly();
     }));
@@ -101,6 +107,7 @@ class ChatWindowController extends GetxController {
       messages.assignAll(sorted);
       nextCursor.value = page.nextCursor ?? '';
       hasMore.value = page.hasMore;
+      disappearMode.value = page.disappearMode;
       _markRead();
     } on ApiException catch (exception) {
       error.value = exception.message;
@@ -145,7 +152,7 @@ class ChatWindowController extends GetxController {
       senderId: myId,
       type: 'text',
       content: text,
-      createdAt: DateTime.now().toIso8601String(),
+      createdAt: DateTime.now().toUtc().toIso8601String(),
       status: 'sending',
       replyTo: _replyPreview(),
       isOptimistic: true,
@@ -190,7 +197,7 @@ class ChatWindowController extends GetxController {
           senderId: myId,
           type: 'image',
           imageUrl: url,
-          createdAt: DateTime.now().toIso8601String(),
+          createdAt: DateTime.now().toUtc().toIso8601String(),
           status: 'sending',
           replyTo: _replyPreview(),
           isOptimistic: true,
@@ -399,10 +406,38 @@ class ChatWindowController extends GetxController {
       ..removeWhere((reaction) => reaction.userId == userId);
 
     if (action != 'removed' && emoji != null) {
-      reactions.add(MessageReaction(userId: userId, emoji: emoji));
+      final eventName = asStringOrNull(event['username'])?.trim();
+      reactions.add(
+        MessageReaction(
+          userId: userId,
+          emoji: emoji,
+          // Older server builds do not send the name with the event, so fall
+          // back to whoever the id belongs to.
+          username: (eventName != null && eventName.isNotEmpty)
+              ? eventName
+              : userId == myId
+                  ? (_auth.user.value?.username ?? 'You')
+                  : args.username,
+        ),
+      );
     }
 
     messages[index] = messages[index].copyWith(reactions: reactions);
+  }
+
+  void _onDisappearUpdated(Map<String, dynamic> event) {
+    if (asInt(event['conversationId']) != conversationId) return;
+    final mode = asString(event['mode'], disappearMode.value);
+    if (mode.isNotEmpty) disappearMode.value = mode;
+  }
+
+  /// Changes the conversation's disappearing-messages mode for both sides.
+  void setDisappearMode(String mode) {
+    _socket.emit('conversation:set-disappear', {
+      'conversationId': conversationId,
+      'mode': mode,
+    });
+    disappearMode.value = mode;
   }
 
   void _onTyping(Map<String, dynamic> event) {
@@ -453,7 +488,7 @@ class ChatWindowController extends GetxController {
           senderId: myId,
           type: 'image',
           imageUrl: message.imageUrl,
-          createdAt: DateTime.now().toIso8601String(),
+          createdAt: DateTime.now().toUtc().toIso8601String(),
           status: 'sending',
           replyTo: message.replyTo,
           isOptimistic: true,
@@ -489,6 +524,9 @@ class ChatWindowController extends GetxController {
       messages.assignAll([...server, ...pending, ...failed]);
       nextCursor.value = page.nextCursor ?? '';
       hasMore.value = page.hasMore;
+      if (page.disappearMode.isNotEmpty) {
+        disappearMode.value = page.disappearMode;
+      }
       _markRead();
     } catch (_) {
       // Keep what we have; the next manual load fixes it.

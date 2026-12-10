@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import db from "../../../../lib/db";
 import { uploadImage } from "@/lib/cloudinaryUpload";
+import { meetsMinimumAge } from "@/lib/age";
 
 
 
@@ -37,6 +38,13 @@ export async function POST(request){
 
         // 2. Basic validation
     if ( !email || !password || !fullname || !username || !dob || !gender || !latitude || !longitude) {return NextResponse.json({ message: "Required fields are missing", },{status: 400,});}
+
+    if (!meetsMinimumAge(dob)) {
+      return NextResponse.json(
+        { message: "You must be 17 years old or older to register" },
+        { status: 400 }
+      );
+    }
 
         // 3. Validate profile image
     if (!profileImage || !(profileImage instanceof File)) {return NextResponse.json({message: "Profile image is required",},{status: 400, });}

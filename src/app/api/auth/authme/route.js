@@ -8,8 +8,9 @@ export async function GET(request) {
 
 
   if (auth.error) {
-console.log(auth, "errorEEEEEE")
-    return NextResponse.json(auth);
+    // An explicit 401 lets clients run their refresh flow instead of treating
+    // the error payload as a successful, user-less response.
+    return NextResponse.json(auth, { status: auth.status || 401 });
   }
 try {
     // const [users] = await db.query("SELECT * FROM users");

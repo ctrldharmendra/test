@@ -31,6 +31,10 @@ export default function NotificationsPage() {
   const [notifications, setNotifications] = useState([{}]);
   // console.log(notifications, "N F")
   const [openMenuId, setOpenMenuId] = useState(null);
+  // Reject flow: the addressee picks how long the requester must wait.
+  const RE_REQUEST_COOLDOWN_OPTIONS = [1, 3, 7, 14, 30];
+  const [rejectPickerId, setRejectPickerId] = useState(null);
+  const [rejectDays, setRejectDays] = useState(7);
   const menuRef = useRef(null);
 const dispatch = useDispatch();
   const onlineIds = useSelector((state) => state?.onlineUsers?.ids);
@@ -299,6 +303,20 @@ const markASingleNotifiRead = async (notificationId) => {
 
 
 //   | Notification text
+  const formatReRequestDate = (value) => {
+    if (!value) return "";
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) return "";
+
+    return date.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  };
+
   const getNotificationContent = (notification) => {
     switch (notification.type) {
       case "like":
@@ -331,8 +349,16 @@ const markASingleNotifiRead = async (notificationId) => {
         case "friend_accepted":
           return "accepted your friend request";
 
-        case "friend_rejected":
-          return "rejected your friend request";
+        case "friend_rejected": {
+          const reRequestAfter =
+            notification?.friendship?.reRequestAfter;
+
+          return reRequestAfter
+            ? `rejected your friend request. You can request again on ${formatReRequestDate(
+                reRequestAfter
+              )}`
+            : "rejected your friend request";
+        }
 
       default:
         return "interacted with your post";
@@ -487,7 +513,11 @@ const markASingleNotifiRead = async (notificationId) => {
   };
 
 
-  const respondToFriendRequest = async (notification, action) => {
+  const respondToFriendRequest = async (
+    notification,
+    action,
+    cooldownDays
+  ) => {
     try {
       const friendshipId =
         notification?.friendship_id || notification?.friendship?.id;
@@ -496,7 +526,11 @@ const markASingleNotifiRead = async (notificationId) => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ friendshipId, action }),
+        body: JSON.stringify({
+          friendshipId,
+          action,
+          ...(action === "reject" ? { cooldownDays } : {}),
+        }),
       });
 
       const data = await response.json();
@@ -513,16 +547,21 @@ const markASingleNotifiRead = async (notificationId) => {
                   ...(n.friendship || {}),
                   id: friendshipId,
                   status: data?.friendship?.status || (action === "accept" ? "accepted" : "rejected"),
+                  reRequestAfter: data?.friendship?.reRequestAfter || null,
                 },
               }
             : n
         )
       );
 
+      setRejectPickerId(null);
+
       toast.success(
         action === "accept"
           ? "Friend request accepted"
-          : "Friend request rejected"
+          : `Friend request rejected. They can request again in ${cooldownDays} day${
+              cooldownDays === 1 ? "" : "s"
+            }`
       );
     } catch (error) {
       console.error("Respond to friend request error:", error);
@@ -705,8 +744,15 @@ if(!loggedInUserId) return (
 
               return (
                 <Link
-                // if notification.type == like then  go to /post/[postId] if notification.type == profile_view then got to /user/[username]
-                href={`${notification?.type === "like" ? `/post/${notification?.post_id}` : notification?.type === "profile_view" ? `/user/${notification?.username}` : ""}`}
+                // like -> post, profile_view / friend_request -> actor's profile
+                href={`${
+                  notification?.type === "like"
+                    ? `/post/${notification?.post_id}`
+                    : notification?.type === "profile_view" ||
+                        notification?.type === "friend_request"
+                      ? `/user/${notification?.username}`
+                      : ""
+                }`}
                   key={notification.not_id || id}
                   className={`
                     relative
@@ -892,12 +938,13 @@ if(!loggedInUserId) return (
 
                   {notification?.type === "friend_request" &&
                     notification?.friendship?.status === "pending" && (
-                      <div className="flex shrink-0 flex-col gap-1.5">
+                      <div className="relative flex shrink-0 flex-col gap-1.5">
                         <button
                           type="button"
                           onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
+                            setRejectPickerId(null);
                             respondToFriendRequest(notification, "accept");
                           }}
                           className="rounded-full bg-red-500 px-3 py-1.5 text-[11px] font-semibold text-white active:scale-95"
@@ -910,12 +957,69 @@ if(!loggedInUserId) return (
                           onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
-                            respondToFriendRequest(notification, "reject");
+                            setRejectPickerId((current) =>
+                              current === notification.not_id
+                                ? null
+                                : notification.not_id
+                            );
                           }}
                           className="rounded-full bg-white/[0.08] px-3 py-1.5 text-[11px] font-semibold text-white/70 active:scale-95"
                         >
                           Reject
                         </button>
+
+                        {rejectPickerId === notification.not_id && (
+                          <div
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                            }}
+                            className="absolute right-0 top-full z-50 mt-2 w-56 rounded-2xl border border-white/[0.08] bg-[#171717]/95 p-3 shadow-2xl backdrop-blur-2xl"
+                          >
+                            <p className="text-[11px] leading-4 text-white/50">
+                              They cannot send a new request until the time
+                              you choose ends.
+                            </p>
+
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {RE_REQUEST_COOLDOWN_OPTIONS.map((days) => (
+                                <button
+                                  key={days}
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setRejectDays(days);
+                                  }}
+                                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition active:scale-95 ${
+                                    rejectDays === days
+                                      ? "bg-white text-black"
+                                      : "bg-white/[0.08] text-white/70"
+                                  }`}
+                                >
+                                  {days}d
+                                </button>
+                              ))}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                respondToFriendRequest(
+                                  notification,
+                                  "reject",
+                                  rejectDays
+                                );
+                              }}
+                              className="mt-2 w-full rounded-full bg-red-500 py-2 text-[11px] font-semibold text-white active:scale-95"
+                            >
+                              Reject for {rejectDays} day
+                              {rejectDays === 1 ? "" : "s"}
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
 

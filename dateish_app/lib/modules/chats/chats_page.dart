@@ -31,9 +31,19 @@ class _ChatsPageState extends State<ChatsPage> {
     ),
   );
   final TextEditingController _search = TextEditingController();
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() {
+      if (_scroll.position.extentAfter < 320) _controller.loadMore();
+    });
+  }
 
   @override
   void dispose() {
+    _scroll.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -168,8 +178,10 @@ class _ChatsPageState extends State<ChatsPage> {
                   onRefresh: () => _controller.fetch(silent: true),
                   color: AppColors.accent,
                   child: ListView.separated(
+                    controller: _scroll,
                     padding: const EdgeInsets.only(bottom: 12),
-                    itemCount: conversations.length,
+                    itemCount: conversations.length +
+                        (_controller.hasMore.value ? 1 : 0),
                     separatorBuilder: (_, _) => Divider(
                       height: 1,
                       thickness: 1,
@@ -177,6 +189,18 @@ class _ChatsPageState extends State<ChatsPage> {
                       indent: 78,
                     ),
                     itemBuilder: (_, index) {
+                      if (index >= conversations.length) {
+                        return const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: Center(
+                            child: SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                        );
+                      }
                       final conversation = conversations[index];
                       return _ConversationTile(
                         conversation: conversation,

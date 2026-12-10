@@ -2,8 +2,12 @@ import { NextResponse } from "next/server";
 import db from "@/lib/db";
 import authenticateAccessToken from "@/lib/authenticateAccessToken";
 import { getUserFromToken } from "@/lib/getUserFromToken";
+import { parseCooldownDays } from "@/lib/privacy";
 
-// POST /api/friends/respond { friendshipId, action: "accept" | "reject" }
+// POST /api/friends/respond
+// { friendshipId, action: "accept" | "reject", cooldownDays? }
+// `cooldownDays` only applies to a rejection: the number of days the
+// requester must wait before sending another request.
 export async function POST(request) {
   const auth = await authenticateAccessToken(request);
   if (auth.error) {
@@ -46,14 +50,38 @@ export async function POST(request) {
 
     const nextStatus = action === "accept" ? "accepted" : "rejected";
 
+    let cooldownDays = null;
+
+    if (nextStatus === "rejected") {
+      cooldownDays = parseCooldownDays(body?.cooldownDays);
+
+      if (cooldownDays === null) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `cooldownDays must be a whole number between 1 and 365`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
     connection = await db.getConnection();
     await connection.beginTransaction();
 
     const [updateResult] = await connection.execute(
-      `UPDATE friendships
-          SET status = ?, responded_at = NOW()
-        WHERE id = ? AND addressee_id = ? AND status = 'pending'`,
-      [nextStatus, friendshipId, loggedInUserId]
+      nextStatus === "rejected"
+        ? `UPDATE friendships
+              SET status = 'rejected', responded_at = NOW(),
+                  re_request_after = DATE_ADD(NOW(), INTERVAL ? DAY)
+            WHERE id = ? AND addressee_id = ? AND status = 'pending'`
+        : `UPDATE friendships
+              SET status = 'accepted', responded_at = NOW(),
+                  re_request_after = NULL
+            WHERE id = ? AND addressee_id = ? AND status = 'pending'`,
+      nextStatus === "rejected"
+        ? [cooldownDays, friendshipId, loggedInUserId]
+        : [friendshipId, loggedInUserId]
     );
 
     if (updateResult.affectedRows === 0) {
@@ -91,10 +119,12 @@ export async function POST(request) {
     }
 
     const [friendshipRows] = await connection.execute(
-      `SELECT requester_id, addressee_id FROM friendships WHERE id = ? LIMIT 1`,
+      `SELECT requester_id, addressee_id, re_request_after
+         FROM friendships WHERE id = ? LIMIT 1`,
       [friendshipId]
     );
     const requesterId = friendshipRows[0].requester_id;
+    const reRequestAfter = friendshipRows[0].re_request_after || null;
 
     const notificationType =
       nextStatus === "accepted" ? "friend_accepted" : "friend_rejected";
@@ -135,24 +165,28 @@ export async function POST(request) {
         type: notificationType,
         actor,
         friendshipId,
+        reRequestAfter,
+        cooldownDays,
         unSeenNotificationCount: Number(countRows[0]?.count || 0),
       });
 
-      global.io.to(`user:${requesterId}`).emit("friend:responded", {
+      const respondedPayload = {
         friendshipId,
         status: nextStatus,
         action,
         respondedBy: Number(loggedInUserId),
         actor,
-      });
+        reRequestAfter,
+        cooldownDays,
+      };
 
-      global.io.to(`user:${loggedInUserId}`).emit("friend:responded", {
-        friendshipId,
-        status: nextStatus,
-        action,
-        respondedBy: Number(loggedInUserId),
-        actor,
-      });
+      global.io
+        .to(`user:${requesterId}`)
+        .emit("friend:responded", respondedPayload);
+
+      global.io
+        .to(`user:${loggedInUserId}`)
+        .emit("friend:responded", respondedPayload);
     }
 
     return NextResponse.json(
@@ -162,7 +196,13 @@ export async function POST(request) {
           nextStatus === "accepted"
             ? "Friend request accepted"
             : "Friend request rejected",
-        friendship: { friendshipId, status: nextStatus },
+        friendship: {
+          friendshipId,
+          status: nextStatus,
+          reRequestAfter,
+          canReRequest: false,
+          cooldownDays,
+        },
       },
       { status: 200 }
     );
