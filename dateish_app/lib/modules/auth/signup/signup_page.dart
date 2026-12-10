@@ -1,11 +1,16 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/google_logo.dart';
-import '../../../core/widgets/server_address_button.dart';
+import '../../../core/utils/app_date.dart';
+import '../../../core/utils/app_toast.dart';
 import '../../../routes/app_routes.dart';
 import '../auth_controller.dart';
+import 'signup_controller.dart';
 
 class SignupPage extends StatefulWidget {
   const SignupPage({super.key});
@@ -15,8 +20,14 @@ class SignupPage extends StatefulWidget {
 }
 
 class _SignupPageState extends State<SignupPage> {
+  final SignupController _signup = Get.find<SignupController>();
 
-  /* Default signup helpers commented out for now.
+  final TextEditingController _username = TextEditingController();
+  final TextEditingController _fullname = TextEditingController();
+  final TextEditingController _email = TextEditingController();
+  final TextEditingController _password = TextEditingController();
+  final TextEditingController _locationSearch = TextEditingController();
+
   bool _showPassword = false;
 
   @override
@@ -139,7 +150,20 @@ class _SignupPageState extends State<SignupPage> {
     );
   }
 
-  */
+  Future<void> _google() async {
+    final result = await Get.find<AuthController>().signInWithGoogle();
+    if (!mounted || result == null) return;
+    if (result.isNewUser) {
+      Get.toNamed(
+        AppRoutes.googleComplete,
+        arguments: {
+          'pendingSignupToken': result.pendingSignupToken,
+          'prefill': result.prefill,
+        },
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     // Manual sign-up is hidden for now; only "Continue with Google".
@@ -157,9 +181,11 @@ class _SignupPageState extends State<SignupPage> {
         centerTitle: true,
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-          child: Column(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 const Text(
                   'Create your account with Google',
@@ -191,66 +217,16 @@ class _SignupPageState extends State<SignupPage> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                    label: const Text('Continue with Google'),
                   ),
                 ),
-                /* Default signup form commented out for now.
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Divider(color: Color(0xFFE2E8F0), height: 1),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      child: Text(
-                        'OR',
-                        style: TextStyle(
-                          color: Colors.black.withValues(alpha: 0.45),
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                    const Expanded(
-                      child: Divider(color: Color(0xFFE2E8F0), height: 1),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Progress
-                      Row(
-                        children: [
-                          Expanded(child: _progressBar(_signup.step.value >= 1)),
-                          const SizedBox(width: 8),
-                          Expanded(child: _progressBar(_signup.step.value >= 2)),
-                        ],
-                      ),
-                      const SizedBox(height: 18),
-                      if (_signup.step.value == 1) _buildStepOne() else _buildStepTwo(),
-                    ],
-                  ),
-                ),
-                */
-                const SizedBox(height: 12),
-                const ServerAddressButton(light: true),
               ],
             ),
+          ),
         ),
       ),
     );
   }
 
-  /* Default signup helpers commented out for now.
   Widget _progressBar(bool active) => Container(
         height: 6,
         decoration: BoxDecoration(
@@ -933,11 +909,8 @@ class _SignupPageState extends State<SignupPage> {
           ),
         ],
       );
-
-*/
 }
 
-/*
 /// Light input matching the signup form styling.
 class _LightField extends StatelessWidget {
   const _LightField({
@@ -1036,4 +1009,3 @@ class _LightField extends StatelessWidget {
     );
   }
 }
-*/
