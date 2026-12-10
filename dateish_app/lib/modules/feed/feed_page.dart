@@ -311,23 +311,28 @@ class PostCard extends StatelessWidget {
             GestureDetector(
               onDoubleTap: onLike,
               onTap: onOpenPost,
-              child: CachedNetworkImage(
-                imageUrl: image,
-                width: double.infinity,
-                fit: BoxFit.cover,
-                placeholder: (_, _) =>
-                    Container(height: 260, color: AppColors.card),
-                errorWidget: (_, _, _) => Container(
-                  height: 160,
-                  color: AppColors.card,
-                  alignment: Alignment.center,
-                  child: Icon(
-                    Icons.broken_image_outlined,
-                    color: Colors.white.withValues(alpha: 0.25),
+              child: ClipRect(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 420),
+                  child: CachedNetworkImage(
+                  imageUrl: image,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  placeholder: (_, _) =>
+                      Container(height: 260, color: AppColors.card),
+                  errorWidget: (_, _, _) => Container(
+                    height: 160,
+                    color: AppColors.card,
+                    alignment: Alignment.center,
+                    child: Icon(
+                      Icons.broken_image_outlined,
+                      color: Colors.white.withValues(alpha: 0.25),
+                    ),
                   ),
                 ),
               ),
             ),
+          ),
           // Actions
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),

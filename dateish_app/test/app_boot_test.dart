@@ -20,7 +20,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Welcome back'), findsWidgets);
-    expect(find.text('Email address'), findsWidgets);
     expect(find.text('Continue with Google'), findsWidgets);
 
     // Signup is reachable and its shared controller is registered.

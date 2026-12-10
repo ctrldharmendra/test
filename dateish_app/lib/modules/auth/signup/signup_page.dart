@@ -8,7 +8,6 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/google_logo.dart';
 import '../../../core/utils/app_date.dart';
 import '../../../core/utils/app_toast.dart';
-import '../../../core/widgets/server_address_button.dart';
 import '../../../routes/app_routes.dart';
 import '../auth_controller.dart';
 import 'signup_controller.dart';
@@ -151,8 +150,23 @@ class _SignupPageState extends State<SignupPage> {
     );
   }
 
+  Future<void> _google() async {
+    final result = await Get.find<AuthController>().signInWithGoogle();
+    if (!mounted || result == null) return;
+    if (result.isNewUser) {
+      Get.toNamed(
+        AppRoutes.googleComplete,
+        arguments: {
+          'pendingSignupToken': result.pendingSignupToken,
+          'prefill': result.prefill,
+        },
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    // Manual sign-up is hidden for now; only "Continue with Google".
     return Scaffold(
       backgroundColor: AppColors.lightBackground,
       appBar: AppBar(
@@ -167,90 +181,47 @@ class _SignupPageState extends State<SignupPage> {
         centerTitle: true,
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-          child: Obx(() {
-            return Column(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
+                const Text(
+                  'Create your account with Google',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+                const SizedBox(height: 24),
                 SizedBox(
+                  height: 50,
                   width: double.infinity,
                   child: OutlinedButton.icon(
-                    onPressed: () async {
-                      final result =
-                          await Get.find<AuthController>().signInWithGoogle();
-                      if (result != null && result.isNewUser && mounted) {
-                        Get.toNamed(
-                          AppRoutes.googleComplete,
-                          arguments: {
-                            'pendingSignupToken': result.pendingSignupToken,
-                            'prefill': result.prefill,
-                          },
-                        );
-                      }
-                    },
-                    icon: const GoogleLogo(size: 14),
+                    onPressed: _google,
+                    icon: const GoogleLogo(),
+                    label: const Text(
+                      'Continue with Google',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
                     style: OutlinedButton.styleFrom(
                       backgroundColor: Colors.white,
-                      foregroundColor: const Color(0xFF334155),
                       side: const BorderSide(color: Color(0xFFE2E8F0)),
-                      padding: const EdgeInsets.symmetric(vertical: 14),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                    label: const Text('Continue with Google'),
                   ),
                 ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Divider(color: Color(0xFFE2E8F0), height: 1),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      child: Text(
-                        'OR',
-                        style: TextStyle(
-                          color: Colors.black.withValues(alpha: 0.45),
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                    const Expanded(
-                      child: Divider(color: Color(0xFFE2E8F0), height: 1),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Progress
-                      Row(
-                        children: [
-                          Expanded(child: _progressBar(_signup.step.value >= 1)),
-                          const SizedBox(width: 8),
-                          Expanded(child: _progressBar(_signup.step.value >= 2)),
-                        ],
-                      ),
-                      const SizedBox(height: 18),
-                      if (_signup.step.value == 1) _buildStepOne() else _buildStepTwo(),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const ServerAddressButton(light: true),
               ],
-            );
-          }),
+            ),
+          ),
         ),
       ),
     );
@@ -671,6 +642,16 @@ class _SignupPageState extends State<SignupPage> {
         const Text(
           'Get your current location or search for it manually.',
           style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Warning: you cannot change your location after signing up, so '
+          'choose the correct one.',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: Colors.red,
+          ),
         ),
         const SizedBox(height: 16),
 

@@ -97,13 +97,36 @@ class ProfileHeader extends StatelessWidget {
             alignment: WrapAlignment.center,
             children: [
               if (user.age != null) _Chip(label: '${user.age} yrs'),
-              if (user.gender.isNotEmpty) _Chip(label: _titleCase(user.gender)),
-              if (location.isNotEmpty)
-                _Chip(label: location, icon: Icons.location_on_outlined),
+              if (user.gender.isNotEmpty)
+                _Chip(label: _titleCase(user.gender)),
               if (distance.isNotEmpty)
                 _Chip(label: distance, icon: Icons.near_me_outlined),
             ],
           ),
+          if (location.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Icon(
+                  Icons.location_on_outlined,
+                  size: 12,
+                  color: Colors.white.withValues(alpha: 0.5),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    location,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.white.withValues(alpha: 0.6),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.symmetric(vertical: 14),
