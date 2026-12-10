@@ -36,7 +36,6 @@ class SettingsPage extends StatelessWidget {
       ),
       body: Obx(() {
         final session = controller.session;
-        final flags = controller.flags;
 
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
@@ -58,9 +57,11 @@ class SettingsPage extends StatelessWidget {
                 _InfoRow(label: 'Email', value: session?.email ?? '-'),
                 _InfoRow(
                   label: 'Gender',
-                  value: (session?.gender ?? '-').isEmpty
-                      ? '-'
-                      : '${session!.gender[0].toUpperCase()}${session.gender.substring(1)}',
+                  value: () {
+                    final gender = session?.gender ?? '';
+                    if (gender.isEmpty) return '-';
+                    return '${gender[0].toUpperCase()}${gender.substring(1)}';
+                  }(),
                 ),
                 _InfoRow(
                   label: 'Date of birth',
@@ -85,9 +86,9 @@ class SettingsPage extends StatelessWidget {
                     label: 'Private profile',
                     description:
                         'Only friends can see your posts and details. Others must send a friend request.',
-                    value: flags.isPrivate,
+                    value: controller.flags.isPrivate,
                     onChanged: (value) => controller.updatePrivacy(
-                      flags.copyWith(isPrivate: value),
+                      controller.flags.copyWith(isPrivate: value),
                     ),
                   ),
                 ),
@@ -110,90 +111,90 @@ class SettingsPage extends StatelessWidget {
                 Obx(
                   () => _ToggleRow(
                     label: 'Show email on profile',
-                    value: !flags.hideEmail,
+                    value: !controller.flags.hideEmail,
                     onChanged: (value) => controller.updatePrivacy(
-                      flags.copyWith(hideEmail: !value),
+                      controller.flags.copyWith(hideEmail: !value),
                     ),
                   ),
                 ),
                 Obx(
                   () => _ToggleRow(
                     label: 'Show profile photo',
-                    value: !flags.hideDp,
+                    value: !controller.flags.hideDp,
                     onChanged: (value) => controller.updatePrivacy(
-                      flags.copyWith(hideDp: !value),
+                      controller.flags.copyWith(hideDp: !value),
                     ),
                   ),
                 ),
                 Obx(
                   () => _ToggleRow(
                     label: 'Show my posts on my profile',
-                    value: !flags.hidePosts,
+                    value: !controller.flags.hidePosts,
                     onChanged: (value) => controller.updatePrivacy(
-                      flags.copyWith(hidePosts: !value),
+                      controller.flags.copyWith(hidePosts: !value),
                     ),
                   ),
                 ),
                 Obx(
                   () => _ToggleRow(
                     label: 'Show my posts in the feed',
-                    value: !flags.hidePostsFromFeed,
+                    value: !controller.flags.hidePostsFromFeed,
                     onChanged: (value) => controller.updatePrivacy(
-                      flags.copyWith(hidePostsFromFeed: !value),
+                      controller.flags.copyWith(hidePostsFromFeed: !value),
                     ),
                   ),
                 ),
                 Obx(
                   () => _ToggleRow(
                     label: 'Show me in explore',
-                    value: !flags.hideFromExplore,
+                    value: !controller.flags.hideFromExplore,
                     onChanged: (value) => controller.updatePrivacy(
-                      flags.copyWith(hideFromExplore: !value),
+                      controller.flags.copyWith(hideFromExplore: !value),
                     ),
                   ),
                 ),
                 Obx(
                   () => _ToggleRow(
                     label: 'Show distance',
-                    value: !flags.hideDistance,
+                    value: !controller.flags.hideDistance,
                     onChanged: (value) => controller.updatePrivacy(
-                      flags.copyWith(hideDistance: !value),
+                      controller.flags.copyWith(hideDistance: !value),
                     ),
                   ),
                 ),
                 Obx(
                   () => _ToggleRow(
                     label: 'Show age',
-                    value: !flags.hideAge,
+                    value: !controller.flags.hideAge,
                     onChanged: (value) => controller.updatePrivacy(
-                      flags.copyWith(hideAge: !value),
+                      controller.flags.copyWith(hideAge: !value),
                     ),
                   ),
                 ),
                 Obx(
                   () => _ToggleRow(
                     label: 'Show gender',
-                    value: !flags.hideGender,
+                    value: !controller.flags.hideGender,
                     onChanged: (value) => controller.updatePrivacy(
-                      flags.copyWith(hideGender: !value),
+                      controller.flags.copyWith(hideGender: !value),
                     ),
                   ),
                 ),
                 Obx(
                   () => _ToggleRow(
                     label: 'Show address',
-                    value: !flags.hideAddress,
+                    value: !controller.flags.hideAddress,
                     onChanged: (value) => controller.updatePrivacy(
-                      flags.copyWith(hideAddress: !value),
+                      controller.flags.copyWith(hideAddress: !value),
                     ),
                   ),
                 ),
                 Obx(
                   () => _ToggleRow(
                     label: 'Show who liked my profile photo',
-                    value: !flags.hideDpLikes,
+                    value: !controller.flags.hideDpLikes,
                     onChanged: (value) => controller.updatePrivacy(
-                      flags.copyWith(hideDpLikes: !value),
+                      controller.flags.copyWith(hideDpLikes: !value),
                     ),
                   ),
                 ),

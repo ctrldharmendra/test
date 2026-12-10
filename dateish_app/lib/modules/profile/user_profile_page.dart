@@ -108,11 +108,9 @@ class UserProfilePage extends StatelessWidget {
                     onToggleLike: controller.toggleDpLike,
                     actions: [
                       Expanded(
-                        child: Obx(
-                          () => _FriendshipActions(
-                            controller: controller,
-                            user: user,
-                          ),
+                        child: _FriendshipActions(
+                          controller: controller,
+                          user: user,
                         ),
                       ),
                     ],
@@ -171,92 +169,94 @@ class _FriendshipActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final friendship = controller.friendship.value;
+    return Obx(() {
+      final friendship = controller.friendship.value;
+      final openingChat = controller.openingChat.value;
+      final friendBusy = controller.friendBusy.value;
 
-    if (friendship.isAccepted ||
-        (friendship.isNone && !user.isPrivate) ||
-        (friendship.isNone && controller.myId == user.id)) {
-      return _ActionButton(
-        label: controller.openingChat.value ? 'Opening...' : 'Message',
-        icon: Icons.chat_bubble_outline,
-        primary: true,
-        busy: controller.openingChat.value,
-        onTap: controller.messageUser,
-      );
-    }
-
-    if (friendship.isPendingSent) {
-      return _ActionButton(
-        label: 'Requested · tap to cancel',
-        icon: Icons.hourglass_empty,
-        busy: controller.friendBusy.value,
-        onTap: controller.cancelFriendRequest,
-      );
-    }
-
-    if (friendship.isPendingReceived) {
-      return Row(
-        children: [
-          Expanded(
-            child: _ActionButton(
-              label: 'Accept',
-              icon: Icons.check,
-              primary: true,
-              busy: controller.friendBusy.value,
-              onTap: () => controller.respondFriendRequest(action: 'accept'),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _ActionButton(
-              label: 'Reject',
-              icon: Icons.close,
-              busy: controller.friendBusy.value,
-              onTap: () => _pickCooldownAndReject(context),
-            ),
-          ),
-        ],
-      );
-    }
-
-    if (friendship.isRejected) {
-      final date = AppDate.longDate(friendship.reRequestAfter);
-
-      if (friendship.isLocked) {
-        // The person who rejected sees what they chose; the requester sees the
-        // date they may try again.
-        final label = friendship.isRequester
-            ? 'Request rejected · request again ${date.isEmpty ? 'later' : 'on $date'}'
-            : 'You rejected this request · they can request again ${date.isEmpty ? 'later' : 'on $date'}';
+      if (friendship.isAccepted ||
+          (friendship.isNone && !user.isPrivate) ||
+          (friendship.isNone && controller.myId == user.id)) {
         return _ActionButton(
-          label: label,
-          icon: Icons.lock_outline,
-          disabled: true,
-          onTap: null,
+          label: openingChat ? 'Opening...' : 'Message',
+          icon: Icons.chat_bubble_outline,
+          primary: true,
+          busy: openingChat,
+          onTap: controller.messageUser,
         );
       }
 
+      if (friendship.isPendingSent) {
+        return _ActionButton(
+          label: 'Requested · tap to cancel',
+          icon: Icons.hourglass_empty,
+          busy: friendBusy,
+          onTap: controller.cancelFriendRequest,
+        );
+      }
+
+      if (friendship.isPendingReceived) {
+        return Row(
+          children: [
+            Expanded(
+              child: _ActionButton(
+                label: 'Accept',
+                icon: Icons.check,
+                primary: true,
+                busy: friendBusy,
+                onTap: () => controller.respondFriendRequest(action: 'accept'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _ActionButton(
+                label: 'Reject',
+                icon: Icons.close,
+                busy: friendBusy,
+                onTap: () => _pickCooldownAndReject(context),
+              ),
+            ),
+          ],
+        );
+      }
+
+      if (friendship.isRejected) {
+        final date = AppDate.longDate(friendship.reRequestAfter);
+
+        if (friendship.isLocked) {
+          // The person who rejected sees what they chose; the requester sees the
+          // date they may try again.
+          final label = friendship.isRequester
+              ? 'Request rejected · request again ${date.isEmpty ? 'later' : 'on $date'}'
+              : 'You rejected this request · they can request again ${date.isEmpty ? 'later' : 'on $date'}';
+          return _ActionButton(
+            label: label,
+            icon: Icons.lock_outline,
+            disabled: true,
+            onTap: null,
+          );
+        }
+
+        return _ActionButton(
+          label: friendship.isRequester
+              ? 'Request friendship again'
+              : 'Request friendship',
+          icon: Icons.person_add_alt_1,
+          primary: true,
+          busy: friendBusy,
+          onTap: controller.sendFriendRequest,
+        );
+      }
+
+      // Private account, no relationship yet.
       return _ActionButton(
-        label: friendship.isRequester
-            ? 'Request friendship again'
-            : 'Request friendship',
+        label: friendBusy ? 'Sending...' : 'Request friendship',
         icon: Icons.person_add_alt_1,
         primary: true,
-        busy: controller.friendBusy.value,
+        busy: friendBusy,
         onTap: controller.sendFriendRequest,
       );
-    }
-
-    // Private account, no relationship yet.
-    return _ActionButton(
-      label: controller.friendBusy.value
-          ? 'Sending...'
-          : 'Request friendship',
-      icon: Icons.person_add_alt_1,
-      primary: true,
-      busy: controller.friendBusy.value,
-      onTap: controller.sendFriendRequest,
-    );
+    });
   }
 
   Future<void> _pickCooldownAndReject(BuildContext context) async {

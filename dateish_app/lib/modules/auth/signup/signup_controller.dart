@@ -131,13 +131,21 @@ class SignupController extends GetxController {
       return 'Please enter a password with at least 8 characters';
     }
 
-    final today = DateTime.now();
-    final cutoff = DateTime(today.year - 17, today.month, today.day);
-    if (dob.value!.isAfter(cutoff)) {
-      return 'You must be 18 years old or older to register';
-    }
+    final ageError = validateAge(dob.value);
+    if (ageError != null) return ageError;
 
     if (hasBlockingIssue) return 'Username or email is already taken';
+    return null;
+  }
+
+  /// Centralized age rule: only people 17 or older may register.
+  static String? validateAge(DateTime? dob, {int minimumAge = 17}) {
+    if (dob == null) return 'Please enter your date of birth';
+    final today = DateTime.now();
+    final cutoff = DateTime(today.year - minimumAge, today.month, today.day);
+    if (dob.isAfter(cutoff)) {
+      return 'You must be $minimumAge years old or older to register';
+    }
     return null;
   }
 
@@ -273,6 +281,12 @@ class SignupController extends GetxController {
     final picked = location.value;
     if (picked == null) {
       AppToast.error('Please set your location');
+      return false;
+    }
+
+    final ageError = validateAge(dateOfBirth);
+    if (ageError != null) {
+      AppToast.error(ageError);
       return false;
     }
 
