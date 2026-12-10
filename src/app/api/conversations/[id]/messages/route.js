@@ -69,6 +69,8 @@ export async function GET(request, { params }) {
         m.created_at,
         m.delivered_at,
         m.reply_to_message_id,
+        m.expires_at,
+        TIMESTAMPDIFF(SECOND, NOW(), m.expires_at) AS expires_in_seconds,
 
         rm.id AS reply_id,
         rm.sender_id AS reply_sender_id,
@@ -78,9 +80,12 @@ export async function GET(request, { params }) {
         rm.is_deleted AS reply_is_deleted
 
       FROM messages m
-      LEFT JOIN messages rm ON rm.id = m.reply_to_message_id
+      LEFT JOIN messages rm
+        ON rm.id = m.reply_to_message_id
+       AND (rm.expires_at IS NULL OR rm.expires_at > NOW())
 
       WHERE m.conversation_id = ?
+        AND (m.expires_at IS NULL OR m.expires_at > NOW())
     `;
 
     const queryParams = [conversationId];
@@ -98,9 +103,22 @@ export async function GET(request, { params }) {
 
     const [messages] = await db.execute(query, queryParams);
 
+    const [conversationRows] = await db.execute(
+      `SELECT disappear_mode FROM conversations WHERE id = ? LIMIT 1`,
+      [conversationId]
+    );
+    const disappearMode = conversationRows[0]?.disappear_mode || "off";
+
     if (messages.length === 0) {
       return NextResponse.json(
-        { success: true, count: 0, messages: [], nextCursor: null, hasMore: false },
+        {
+          success: true,
+          count: 0,
+          messages: [],
+          nextCursor: null,
+          hasMore: false,
+          disappearMode,
+        },
         { status: 200 }
       );
     }
@@ -145,6 +163,10 @@ export async function GET(request, { params }) {
       isEdited: Boolean(m.is_edited),
       isDeleted: Boolean(m.is_deleted),
       createdAt: m.created_at,
+      expiresInSeconds:
+        m.expires_in_seconds !== null && m.expires_in_seconds !== undefined
+          ? Math.max(0, Number(m.expires_in_seconds))
+          : null,
             status:
         Number(m.sender_id) === Number(loggedInUserId)
           ? Number(m.id) <= otherLastRead
@@ -155,14 +177,24 @@ export async function GET(request, { params }) {
           : null,
 
       replyTo: m.reply_to_message_id
-        ? {
-            id: m.reply_id,
-            senderId: m.reply_sender_id,
-            type: m.reply_type,
-            content: m.reply_is_deleted ? null : m.reply_content,
-            imageUrl: m.reply_is_deleted ? null : m.reply_image_url,
-            isDeleted: Boolean(m.reply_is_deleted),
-          }
+        ? m.reply_id === null || m.reply_id === undefined
+          ? {
+              id: m.reply_to_message_id,
+              senderId: null,
+              type: null,
+              content: null,
+              imageUrl: null,
+              isDeleted: false,
+              isExpired: true,
+            }
+          : {
+              id: m.reply_id,
+              senderId: m.reply_sender_id,
+              type: m.reply_type,
+              content: m.reply_is_deleted ? null : m.reply_content,
+              imageUrl: m.reply_is_deleted ? null : m.reply_image_url,
+              isDeleted: Boolean(m.reply_is_deleted),
+            }
         : null,
 
       reactions: reactionsByMessage[m.id] || [],
@@ -178,6 +210,7 @@ export async function GET(request, { params }) {
         messages: formattedMessages,
         nextCursor,
         hasMore,
+        disappearMode,
       },
       { status: 200 }
     );

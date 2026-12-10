@@ -10,6 +10,7 @@ const initialState = {
   writtenCaptionToPost: "",
   currentPosts: [],
   loggedInUserId: null,
+  loggedInUsername: null,
   unSeenNotificationCount: null,
   searchedUsers: [],
 }
@@ -45,6 +46,9 @@ export const stateSlice = createSlice({
       setLoggedInUserId:(state, action)=>{
         state.loggedInUserId = action?.payload;
       },
+      setLoggedInUsername:(state, action)=>{
+        state.loggedInUsername = action?.payload;
+      },
     setUnSeenNotificationCount:(state, action)=>{
       state.unSeenNotificationCount = action?.payload;
     },
@@ -59,7 +63,7 @@ export const stateSlice = createSlice({
 export const { 
   setSelectedAge, setSelectedGender, setSelectedDistance, setIsViewingPost,
    setCurrentPost, setSelectedImageToPost, setWrittenCaptionToPost, 
-   setCurrentPosts, setLoggedInUserId, setUnSeenNotificationCount,
+   setCurrentPosts, setLoggedInUserId, setLoggedInUsername, setUnSeenNotificationCount,
    setSearchedUsers
   
   } = stateSlice.actions

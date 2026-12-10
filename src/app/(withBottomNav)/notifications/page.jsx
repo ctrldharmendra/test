@@ -15,7 +15,9 @@ import {
   FaCheck,
   FaTrash,
   FaEye,
+  FaXmark,
 } from "react-icons/fa6";
+import toast from "react-hot-toast";
 import { getSocket } from "@/lib/socket";
 import { setUnSeenNotificationCount } from "@/redux/slices/stateSlice";
 import { useDispatch, useSelector } from "react-redux";
@@ -124,6 +126,31 @@ const makeAllNotificationAsSeen = async () => {
     makeAllNotificationAsSeen();
     dispatch(setUnSeenNotificationCount(null))
 }, [])
+
+// Realtime: refresh the list when a new notification arrives.
+useEffect(() => {
+  const socket = getSocket();
+
+  const handleNewNotification = async () => {
+    try {
+      const response = await fetch(`/api/notifications`, {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+      });
+      const data = await response.json();
+      if (response.ok) setNotifications(data?.notifications || []);
+    } catch (error) {
+      console.error("Failed to refresh notifications:", error);
+    }
+  };
+
+  socket.on("notification:new", handleNewNotification);
+
+  return () => {
+    socket.off("notification:new", handleNewNotification);
+  };
+}, []);
 
 
 // MAKE ALL NOTIFICATION READ ALL | BACKEND API 
@@ -292,6 +319,21 @@ const markASingleNotifiRead = async (notificationId) => {
         case "profile_view":
           return "Viewed your profile";
 
+        case "friend_request":
+          if (notification?.friendship?.status === "accepted") {
+            return "is now your friend";
+          }
+          if (notification?.friendship?.status === "rejected") {
+            return "your friend request was declined";
+          }
+          return "sent you a friend request";
+
+        case "friend_accepted":
+          return "accepted your friend request";
+
+        case "friend_rejected":
+          return "rejected your friend request";
+
       default:
         return "interacted with your post";
     }
@@ -404,6 +446,27 @@ const markASingleNotifiRead = async (notificationId) => {
           </div>
         );
 
+      case "friend_request":
+        return (
+          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-red-500">
+            <FaUserPlus className="text-[11px] text-white" />
+          </div>
+        );
+
+      case "friend_accepted":
+        return (
+          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-500">
+            <FaCheck className="text-[11px] text-white" />
+          </div>
+        );
+
+      case "friend_rejected":
+        return (
+          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-white/15">
+            <FaXmark className="text-[11px] text-white" />
+          </div>
+        );
+
       default:
         return (
           <div
@@ -423,6 +486,49 @@ const markASingleNotifiRead = async (notificationId) => {
     }
   };
 
+
+  const respondToFriendRequest = async (notification, action) => {
+    try {
+      const friendshipId =
+        notification?.friendship_id || notification?.friendship?.id;
+
+      const response = await fetch(`/api/friends/respond`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ friendshipId, action }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.message || "Failed to respond");
+      }
+
+      setNotifications((prev) =>
+        prev.map((n) =>
+          n.not_id === notification.not_id
+            ? {
+                ...n,
+                friendship: {
+                  ...(n.friendship || {}),
+                  id: friendshipId,
+                  status: data?.friendship?.status || (action === "accept" ? "accepted" : "rejected"),
+                },
+              }
+            : n
+        )
+      );
+
+      toast.success(
+        action === "accept"
+          ? "Friend request accepted"
+          : "Friend request rejected"
+      );
+    } catch (error) {
+      console.error("Respond to friend request error:", error);
+      toast.error(error.message || "Failed to respond");
+    }
+  };
 
 //   | Unread count
   const unreadCount = notifications.filter(
@@ -755,7 +861,7 @@ if(!loggedInUserId) return (
 
                     </p>
 
-                    <div
+                   <div
                       className="
                         mt-1
                         flex
@@ -783,6 +889,35 @@ if(!loggedInUserId) return (
                     </div>
 
                   </button>
+
+                  {notification?.type === "friend_request" &&
+                    notification?.friendship?.status === "pending" && (
+                      <div className="flex shrink-0 flex-col gap-1.5">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            respondToFriendRequest(notification, "accept");
+                          }}
+                          className="rounded-full bg-red-500 px-3 py-1.5 text-[11px] font-semibold text-white active:scale-95"
+                        >
+                          Accept
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            respondToFriendRequest(notification, "reject");
+                          }}
+                          className="rounded-full bg-white/[0.08] px-3 py-1.5 text-[11px] font-semibold text-white/70 active:scale-95"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    )}
 
                   {/* ==================================================
                       MORE BUTTON

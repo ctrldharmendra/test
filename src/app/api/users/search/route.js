@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import db from "@/lib/db";
 import authenticateAccessToken from "@/lib/authenticateAccessToken";
 import { getUserFromToken } from "@/lib/getUserFromToken";
+import { applyPrivacy } from "@/lib/privacy";
 
 export async function GET(request) {
 //   const auth = await authenticateAccessToken(request);
@@ -66,32 +67,41 @@ export async function GET(request) {
     const [users] = await db.execute(
       `
         SELECT
-          id,
-          username,
-          fullname,
-          dp,
-          dob,
-          gender,
+          u.id,
+          u.username,
+          u.fullname,
+          u.dp,
+          u.dob,
+          u.gender,
+          u.is_private,
+          fr.id AS friendship_id,
+          COALESCE(ps.hide_dp, 0) AS hide_dp,
 
           CASE
-            WHEN username = ? THEN 1
-            WHEN username LIKE ? THEN 2
-            WHEN fullname LIKE ? THEN 3
-            WHEN username LIKE ? THEN 4
+            WHEN u.username = ? THEN 1
+            WHEN u.username LIKE ? THEN 2
+            WHEN u.fullname LIKE ? THEN 3
+            WHEN u.username LIKE ? THEN 4
             ELSE 5
           END AS match_rank
 
-        FROM users
+        FROM users u
 
-        WHERE id != ?
+        LEFT JOIN user_privacy_settings ps ON ps.user_id = u.id
+        LEFT JOIN friendships fr
+          ON fr.user_low_id = LEAST(u.id, ?)
+         AND fr.user_high_id = GREATEST(u.id, ?)
+         AND fr.status = 'accepted'
+
+        WHERE u.id != ?
           AND (
-            username LIKE ?
-            OR fullname LIKE ?
+            u.username LIKE ?
+            OR u.fullname LIKE ?
           )
 
         ORDER BY
           match_rank ASC,
-          username ASC
+          u.username ASC
 
         LIMIT ? OFFSET ?
       `,
@@ -100,6 +110,8 @@ export async function GET(request) {
         prefixTerm,        // rank 2: username starts with term
         containsTerm,      // rank 3: fullname contains term
         containsTerm,      // rank 4: username contains term (fallback)
+        loggedInUserId,    // friendship join: low
+        loggedInUserId,    // friendship join: high
         loggedInUserId,    // exclude self
         containsTerm,      // WHERE: username contains term
         containsTerm,      // WHERE: fullname contains term
@@ -111,15 +123,29 @@ export async function GET(request) {
 
 
     // 5. FORMAT RESULTS
-    const formattedUsers = users.map((user) => ({
-      id: user.id,
-      username: user.username,
-      fullName: user.fullname,
-      image: user.dp,
-      dob: user.dob,
-      gender: user.gender,
-       isOnline: global.onlineUsers?.has(user.id) ?? false,
-    }));
+    const formattedUsers = users.map((user) => {
+      const masked = applyPrivacy(
+        {
+          id: user.id,
+          username: user.username,
+          fullName: user.fullname,
+          image: user.dp,
+          dob: user.dob,
+          gender: user.gender,
+        },
+        loggedInUserId,
+        {
+          isPrivate: Number(user.is_private) === 1,
+          isFriend: user.friendship_id != null,
+          hideDp: Number(user.hide_dp) === 1,
+        }
+      );
+
+      return {
+        ...masked,
+        isOnline: global.onlineUsers?.has(user.id) ?? false,
+      };
+    });
 // TOTAL COUNT (for pagination info)
 const [totalRows] = await db.execute(
   `

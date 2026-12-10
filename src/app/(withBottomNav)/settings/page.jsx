@@ -18,6 +18,8 @@ import {
   FaCircleQuestion,
   FaRightFromBracket,
   FaUserXmark,
+  FaClock,
+  FaUserLock,
 } from "react-icons/fa6";
 
 import SettingsSection from "./components/SettingSections";
@@ -169,6 +171,131 @@ const loggedInUserId = useSelector((state) => state?.userState?.loggedInUserId);
       }
     };
 
+    // LAST SEEN VISIBILITY
+    const [isLastSeenVisible, setIsLastSeenVisible] = useState(true);
+
+    useEffect(() => {
+      const fetchLastSeen = async () => {
+        try {
+          const res = await fetch(`/api/settings/is_last_seen_visible`, {
+            method: "GET",
+            credentials: "include",
+            cache: "no-store",
+          });
+          const data = await res.json();
+          if (res.ok) setIsLastSeenVisible(Boolean(data?.isLastSeenVisible));
+        } catch (error) {
+          console.error("Error fetching last seen setting:", error);
+        }
+      };
+
+      fetchLastSeen();
+    }, []);
+
+    const toggleLastSeen = async () => {
+      const previous = isLastSeenVisible;
+      const next = !previous;
+      setIsLastSeenVisible(next);
+
+      try {
+        const res = await fetch(`/api/settings/is_last_seen_visible`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ isLastSeenVisible: next }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.message || "Failed to update");
+        setIsLastSeenVisible(Boolean(data?.isLastSeenVisible));
+        toast.success("Applied Successfully.");
+      } catch (error) {
+        setIsLastSeenVisible(previous);
+        toast.error(error.message || "Failed to update last seen");
+      }
+    };
+
+    // PRIVATE PROFILE + PER-FIELD PRIVACY
+    const EMPTY_PRIVACY_FLAGS = {
+      hideEmail: false,
+      hideDistance: false,
+      hideDp: false,
+      hidePosts: false,
+      hideAge: false,
+      hideDpLikes: false,
+      hideAddress: false,
+      hideGender: false,
+      hideFromExplore: false,
+      hidePostsFromFeed: false,
+    };
+
+    const [privacy, setPrivacy] = useState({
+      isPrivate: false,
+      flags: EMPTY_PRIVACY_FLAGS,
+    });
+
+    useEffect(() => {
+      const fetchPrivacy = async () => {
+        try {
+          const res = await fetch(`/api/settings/privacy`, {
+            method: "GET",
+            credentials: "include",
+            cache: "no-store",
+          });
+          const data = await res.json();
+          if (res.ok) {
+            setPrivacy({
+              isPrivate: Boolean(data?.isPrivate),
+              flags: { ...EMPTY_PRIVACY_FLAGS, ...(data?.privacy || {}) },
+            });
+          }
+        } catch (error) {
+          console.error("Error fetching privacy settings:", error);
+        }
+      };
+
+      fetchPrivacy();
+    }, []);
+
+    const savePrivacy = async (nextState) => {
+      const previous = privacy;
+      setPrivacy(nextState);
+
+      try {
+        const res = await fetch(`/api/settings/privacy`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            isPrivate: nextState.isPrivate,
+            privacy: nextState.flags,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.message || "Failed to save");
+        setPrivacy({
+          isPrivate: Boolean(data?.isPrivate),
+          flags: { ...EMPTY_PRIVACY_FLAGS, ...(data?.privacy || {}) },
+        });
+        toast.success("Applied Successfully.");
+      } catch (error) {
+        setPrivacy(previous);
+        toast.error(error.message || "Failed to save privacy");
+      }
+    };
+
+    const PRIVACY_TOGGLES = [
+      { key: "hideEmail", title: "Hide email", description: "Friends-only email visibility." },
+      { key: "hideDistance", title: "Hide distance", description: "Hide your distance in Explore and on your profile." },
+      { key: "hideDp", title: "Hide profile picture", description: "Show the default avatar instead." },
+      { key: "hidePosts", title: "Hide posts", description: "Hide your posts and block direct post links." },
+      { key: "hideAge", title: "Hide age", description: "Hide your age and date of birth." },
+      { key: "hideDpLikes", title: "Hide profile picture likes", description: "Hide who liked your profile picture." },
+      { key: "hideAddress", title: "Hide address", description: "Hide your saved address and coordinates." },
+      { key: "hideGender", title: "Hide gender", description: "Hide your gender." },
+      { key: "hideFromExplore", title: "Hide from Explore", description: "Remove yourself from Explore for everyone." },
+      { key: "hidePostsFromFeed", title: "Hide posts from feed", description: "Keep your posts out of non-friends' feeds." },
+    ];
+
     // log out api 
     const handleLogout = async () => {
       try {
@@ -286,20 +413,42 @@ if(!loggedInUserId) return (
             />
 
             <SettingItem
-              icon={FaLocationDot}
-              title="Hide my distance"
-              description="
-                Other users won't see how far away you are.
-              "
-              value={settings.hideDistance}
+              icon={FaClock}
+              title="Last seen"
+              description="Show last seen only when both users allow it."
+              value={isLastSeenVisible}
+              onToggle={toggleLastSeen}
+            />
+
+            <SettingItem
+              icon={FaUserLock}
+              title="Private profile"
+              description="Only accepted friends can message you. Choose what others can see below."
+              value={privacy.isPrivate}
               onToggle={() =>
-                requestToggle(
-                  "hideDistance",
-                  "Hide your distance?",
-                  "Your exact distance will no longer be shown to other users."
-                )
+                savePrivacy({ ...privacy, isPrivate: !privacy.isPrivate })
               }
             />
+
+            {privacy.isPrivate &&
+              PRIVACY_TOGGLES.map((item) => (
+                <SettingItem
+                  key={item.key}
+                  icon={FaLock}
+                  title={item.title}
+                  description={item.description}
+                  value={Boolean(privacy.flags[item.key])}
+                  onToggle={() =>
+                    savePrivacy({
+                      ...privacy,
+                      flags: {
+                        ...privacy.flags,
+                        [item.key]: !privacy.flags[item.key],
+                      },
+                    })
+                  }
+                />
+              ))}
 
             <SettingItem
               icon={FaEye}

@@ -3,6 +3,7 @@ import { getUserFromToken } from "@/lib/getUserFromToken";
 import db from "../../../lib/db";
 import { NextResponse } from "next/server";
 import { uploadImage } from "@/lib/cloudinaryUpload";
+import { applyPrivacy, FEED_VISIBILITY_SQL } from "@/lib/privacy";
 
 
 
@@ -212,18 +213,29 @@ export async function GET(request) {
         u.dp,
 
         COUNT(DISTINCT pl.id) AS like_count,
-        MAX(CASE WHEN pl.user_id = ? THEN 1 ELSE 0 END) AS liked_by_me
+        MAX(CASE WHEN pl.user_id = ? THEN 1 ELSE 0 END) AS liked_by_me,
+        MAX(u.is_private) AS author_is_private,
+        MAX(fr.id) AS author_friendship_id,
+        MAX(COALESCE(ps.hide_dp, 0)) AS author_hide_dp
 
       FROM posts p
       INNER JOIN users u ON u.id = p.user_id
       LEFT JOIN post_likes pl ON pl.post_id = p.id
+      LEFT JOIN user_privacy_settings ps ON ps.user_id = u.id
+      LEFT JOIN friendships fr
+        ON fr.user_low_id = LEAST(u.id, ?)
+       AND fr.user_high_id = GREATEST(u.id, ?)
+       AND fr.status = 'accepted'
     `;
 
-    const queryParams = [loggedInUserId];
+    const queryParams = [loggedInUserId, loggedInUserId, loggedInUserId];
 
     if (cursor) {
-      query += ` WHERE p.created_at < ? `;
-      queryParams.push(cursor);
+      query += ` WHERE p.created_at < ? AND ${FEED_VISIBILITY_SQL} `;
+      queryParams.push(cursor, loggedInUserId);
+    } else {
+      query += ` WHERE ${FEED_VISIBILITY_SQL} `;
+      queryParams.push(loggedInUserId);
     }
 
     query += `
@@ -235,21 +247,38 @@ export async function GET(request) {
 
     const [posts] = await db.execute(query, queryParams);
 
-    const formattedPosts = posts.map((post) => ({
-      id: post.id,
-      caption: post.caption,
-      imageUrl: post.image_url,
-      createdAt: post.created_at,
-      likeCount: Number(post.like_count),
-      likedByMe: Boolean(post.liked_by_me),
-      isOnline: global.onlineUsers?.has(post?.user_id) ?? false,
-      user: {
-        id: post.user_id,
-        username: post.username,
-        fullName: post.fullname,
-        image: post.dp,
-      },
-    }));
+    const formattedPosts = posts.map((post) => {
+      const author = applyPrivacy(
+        {
+          id: post.user_id,
+          username: post.username,
+          fullName: post.fullname,
+          image: post.dp,
+        },
+        loggedInUserId,
+        {
+          isPrivate: Number(post.author_is_private) === 1,
+          isFriend: post.author_friendship_id != null,
+          hideDp: Number(post.author_hide_dp) === 1,
+        }
+      );
+
+      return {
+        id: post.id,
+        caption: post.caption,
+        imageUrl: post.image_url,
+        createdAt: post.created_at,
+        likeCount: Number(post.like_count),
+        likedByMe: Boolean(post.liked_by_me),
+        isOnline: global.onlineUsers?.has(post?.user_id) ?? false,
+        user: {
+          id: author.id,
+          username: author.username,
+          fullName: author.fullName,
+          image: author.image,
+        },
+      };
+    });
 
     // the cursor for the NEXT page is the created_at of the last post here
     const nextCursor =

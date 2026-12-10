@@ -2,6 +2,13 @@ import { NextResponse } from "next/server";
 import db from "../../../lib/db";
 import authenticateAccessToken from "@/lib/authenticateAccessToken";
 import { getUserFromToken } from "@/lib/getUserFromToken";
+import {
+  PRIVACY_JOIN_SQL,
+  PRIVACY_COLUMNS_SQL,
+  EXPLORE_VISIBILITY_SQL,
+  flagsFromRow,
+  applyPrivacy,
+} from "@/lib/privacy";
 
 export async function GET(request) {
   // ==========================================
@@ -186,6 +193,8 @@ export async function GET(request) {
         ul.longitude,
         ul.display_name,
 
+        ${PRIVACY_COLUMNS_SQL},
+
         TIMESTAMPDIFF(YEAR, u.dob, CURDATE()) AS age
         ${
           needsDistance
@@ -212,23 +221,39 @@ export async function GET(request) {
       ${needsDistance ? "INNER JOIN" : "LEFT JOIN"} user_locations ul
         ON ul.user_id = u.id
 
+      ${PRIVACY_JOIN_SQL}
+
       WHERE u.id != ?
         AND u.dob IS NOT NULL
         AND u.dob <= CURDATE()
         AND u.gender IS NOT NULL
+        AND ${EXPLORE_VISIBILITY_SQL}
     `;
 
 const queryParams = needsDistance
-  ? [loggedInUserId, myLatitude, myLongitude, myLatitude, loggedInUserId]
-  : [loggedInUserId, loggedInUserId];
+  ? [
+      loggedInUserId,
+      myLatitude,
+      myLongitude,
+      myLatitude,
+      loggedInUserId,
+      loggedInUserId,
+      loggedInUserId,
+    ]
+  : [loggedInUserId, loggedInUserId, loggedInUserId, loggedInUserId];
 
     // ==========================================
     // 9. GENDER FILTER (only if passed)
     // ==========================================
 
+    const RESTRICTED = "(u.is_private = 1 AND fr.id IS NULL)";
+
     if (genderFilter) {
       query += ` AND u.gender = ? `;
       queryParams.push(genderFilter);
+
+      // A gender filter must not reveal a gender hidden from restricted viewers.
+      query += ` AND NOT (${RESTRICTED} AND COALESCE(ps.hide_gender, 0) = 1) `;
     }
 
     // ==========================================
@@ -241,6 +266,9 @@ const queryParams = needsDistance
         AND TIMESTAMPDIFF(YEAR, u.dob, CURDATE()) BETWEEN 0 AND ?
       `;
       queryParams.push(age);
+
+      // An age filter must not reveal an age hidden from restricted viewers.
+      query += ` AND NOT (${RESTRICTED} AND COALESCE(ps.hide_age, 0) = 1) `;
     }
 
     // ==========================================
@@ -248,6 +276,11 @@ const queryParams = needsDistance
     // ==========================================
 
     if (needsDistance) {
+      // A distance filter must not reveal a distance hidden from restricted viewers.
+      // This is a WHERE condition: `ps.hide_distance` is not a selected alias, so
+      // it cannot be referenced from HAVING.
+      query += ` AND NOT (${RESTRICTED} AND COALESCE(ps.hide_distance, 0) = 1) `;
+
       query += ` HAVING distance <= ? `;
       queryParams.push(distance);
     }
@@ -274,24 +307,32 @@ const queryParams = needsDistance
     // 14. FORMAT USERS
     // ==========================================
 
-    const formattedUsers = users.map((user) => ({
-      id: user.id,
-      username: user.username,
-      fullName: user.fullname,
-      gender: user.gender,
-      age: Number(user.age),
-      isOnline: global.onlineUsers?.has(user.id) ?? false,
-      distance:
-        needsDistance && user.distance !== undefined
-          ? Number(Number(user.distance).toFixed(1))
-          : null,
-      image: user.dp,
+    const formattedUsers = users.map((user) => {
+      const baseUser = {
+        id: user.id,
+        username: user.username,
+        fullName: user.fullname,
+        gender: user.gender,
+        age: Number(user.age),
+        isOnline: global.onlineUsers?.has(user.id) ?? false,
+        distance:
+          needsDistance && user.distance !== undefined
+            ? Number(Number(user.distance).toFixed(1))
+            : null,
+        image: user.dp,
         dpLikeCount: Number(user.dp_like_count),
-  dpLikedByMe: Boolean(user.dp_liked_by_me),
-      latitude: user.latitude !== null ? Number(user.latitude) : null,
-      longitude: user.longitude !== null ? Number(user.longitude) : null,
-      location: user.display_name || null,
-    }));
+        dpLikedByMe: Boolean(user.dp_liked_by_me),
+        latitude: user.latitude !== null ? Number(user.latitude) : null,
+        longitude: user.longitude !== null ? Number(user.longitude) : null,
+        location: user.display_name || null,
+      };
+
+      return applyPrivacy(
+        baseUser,
+        loggedInUserId,
+        flagsFromRow(user, user.id)
+      );
+    });
 
     // ==========================================
     // 15. RESPONSE

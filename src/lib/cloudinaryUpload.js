@@ -53,38 +53,23 @@ export async function uploadImage(file, { folder = "posts" } = {}) {
   };
 }
 
-export async function uploadBase64OrUriToCloudinary(
-  imageInput,
-  { folder = "messages", mimeType = "image/jpeg" } = {}
-) {
-  let payloadToUpload = null;
+// Best-effort delete of an uploaded image. Accepts a public id or a URL.
+export async function deleteImage({ publicId, url } = {}) {
+  let id = publicId;
 
-  if (Buffer.isBuffer(imageInput) || imageInput instanceof Uint8Array) {
-    const base64 = Buffer.from(imageInput).toString("base64");
-    payloadToUpload = `data:${mimeType};base64,${base64}`;
-  } else if (typeof imageInput === "string") {
-    const trimmed = imageInput.trim();
-    if (!trimmed) throw new Error("Empty image input");
-
-    if (trimmed.startsWith("data:") || trimmed.startsWith("https://")) {
-      payloadToUpload = trimmed;
-    } else {
-      // Raw base64 string without "data:image/...;base64," prefix
-      payloadToUpload = `data:${mimeType};base64,${trimmed}`;
-    }
-  } else {
-    throw new Error("Unsupported image input type");
+  if (!id && typeof url === "string" && url.includes("/upload/")) {
+    const afterUpload = url.split("/upload/")[1] || "";
+    const withoutVersion = afterUpload.replace(/^v\d+\//, "");
+    id = withoutVersion.replace(/\.[a-zA-Z0-9]+$/, "");
   }
 
-  const result = await cloudinary.uploader.upload(payloadToUpload, {
-    folder,
-    resource_type: "image",
-    // Automatically converts HEIC/HEIF/TIFF/etc. into web-safe JPG/WebP while keeping PNG/JPG/WebP working
-    format: "jpg",
-  });
+  if (!id) return false;
 
-  return {
-    url: result.secure_url,
-    publicId: result.public_id,
-  };
+  try {
+    await cloudinary.uploader.destroy(id);
+    return true;
+  } catch (error) {
+    console.error("Cloudinary delete error:", error);
+    return false;
+  }
 }

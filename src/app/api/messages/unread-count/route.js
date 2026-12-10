@@ -19,14 +19,24 @@ export async function GET(request) {
 
     const [rows] = await db.execute(
       `
-        SELECT COUNT(*) AS total_unread
-        FROM messages m
-        INNER JOIN conversation_participants cp
-          ON cp.conversation_id = m.conversation_id AND cp.user_id = ?
-        WHERE m.sender_id != ?
-          AND (cp.last_read_message_id IS NULL OR m.id > cp.last_read_message_id)
+        SELECT
+          (
+            SELECT COUNT(*)
+            FROM messages m
+            INNER JOIN conversation_participants cp
+              ON cp.conversation_id = m.conversation_id AND cp.user_id = ?
+            WHERE m.sender_id != ?
+              AND (m.expires_at IS NULL OR m.expires_at > NOW())
+              AND (cp.last_read_message_id IS NULL OR m.id > cp.last_read_message_id)
+          )
+          +
+          (
+            SELECT COUNT(*)
+            FROM ephemeral_pending_messages e
+            WHERE e.recipient_id = ?
+          ) AS total_unread
       `,
-      [loggedInUserId, loggedInUserId]
+      [loggedInUserId, loggedInUserId, loggedInUserId]
     );
 
     return NextResponse.json(

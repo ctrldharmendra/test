@@ -2,6 +2,7 @@ import authenticateAccessToken from "@/lib/authenticateAccessToken";
 import { getUserFromToken } from "@/lib/getUserFromToken";
 import { NextResponse } from "next/server";
 import db from "../../../lib/db";
+import { canMessage } from "@/lib/privacy";
 
 
 
@@ -25,11 +26,17 @@ export async function GET(request) {
         SELECT
           c.id AS conversation_id,
           c.last_message_at,
+          c.disappear_mode,
 
           other_user.id AS other_user_id,
           other_user.username AS other_username,
           other_user.fullname AS other_fullname,
           other_user.dp AS other_dp,
+          other_user.is_private AS other_is_private,
+          other_user.is_last_seen_visible AS other_is_last_seen_visible,
+          other_user.last_seen_at AS other_last_seen_at,
+          other_fr.id AS other_friendship_id,
+          COALESCE(ops.hide_dp, 0) AS other_hide_dp,
 
           last_msg.id AS last_message_id,
           last_msg.sender_id AS last_message_sender_id,
@@ -45,6 +52,7 @@ export async function GET(request) {
           c.last_reaction_user_id,
           c.last_reaction_emoji,
           c.last_reaction_at,
+          react_msg.id AS react_msg_exists,
           react_msg.sender_id AS react_msg_sender_id,
           react_msg.message_type AS react_msg_type,
           react_msg.content AS react_msg_content,
@@ -58,6 +66,7 @@ export async function GET(request) {
             FROM messages m
             WHERE m.conversation_id = c.id
               AND m.sender_id != ?
+              AND (m.expires_at IS NULL OR m.expires_at > NOW())
               AND (my_cp.last_read_message_id IS NULL OR m.id > my_cp.last_read_message_id)
           ) AS unread_count
 
@@ -72,26 +81,52 @@ export async function GET(request) {
         INNER JOIN users other_user
           ON other_user.id = other_cp.user_id
 
+        LEFT JOIN user_privacy_settings ops
+          ON ops.user_id = other_user.id
+
+        LEFT JOIN friendships other_fr
+          ON other_fr.user_low_id = LEAST(other_user.id, ?)
+         AND other_fr.user_high_id = GREATEST(other_user.id, ?)
+         AND other_fr.status = 'accepted'
+
         LEFT JOIN messages last_msg
           ON last_msg.id = (
             SELECT id FROM messages
             WHERE conversation_id = c.id
+              AND (expires_at IS NULL OR expires_at > NOW())
             ORDER BY created_at DESC
             LIMIT 1
           )
 
         LEFT JOIN messages react_msg
           ON react_msg.id = c.last_reaction_message_id
+         AND (react_msg.expires_at IS NULL OR react_msg.expires_at > NOW())
 
         LEFT JOIN users react_user
           ON react_user.id = c.last_reaction_user_id
 
         ORDER BY c.last_message_at DESC
       `,
-      [loggedInUserId, loggedInUserId, loggedInUserId]
+      [
+        loggedInUserId,
+        loggedInUserId,
+        loggedInUserId,
+        loggedInUserId,
+        loggedInUserId,
+      ]
+    );
+
+    // Symmetric last seen: the viewer's own flag is fetched once.
+    const [viewerRows] = await db.execute(
+      `SELECT is_last_seen_visible FROM users WHERE id = ? LIMIT 1`,
+      [loggedInUserId]
+    );
+    const viewerLastSeenVisible = Boolean(
+      viewerRows[0]?.is_last_seen_visible
     );
 
     const formatted = conversations.map((c) => ({
+      disappearMode: c.disappear_mode || "off",
       conversationId: c.conversation_id,
       lastMessageAt: c.last_message_at,
       unreadCount: Number(c.unread_count),
@@ -100,10 +135,17 @@ export async function GET(request) {
         id: c.other_user_id,
         username: c.other_username,
         fullName: c.other_fullname,
-        image: c.other_dp,
+        image: Number(c.other_hide_dp)
+          ? "/default-avatar.png"
+          : c.other_dp,
+        isPrivate: Boolean(c.other_is_private),
+        lastSeenAt:
+          viewerLastSeenVisible && Number(c.other_is_last_seen_visible) === 1
+            ? c.other_last_seen_at || null
+            : null,
       },
 
-      lastReaction: c.last_reaction_message_id
+      lastReaction: c.last_reaction_message_id && c.react_msg_exists
         ? {
             messageId: c.last_reaction_message_id,
             userId: c.last_reaction_user_id,
@@ -203,14 +245,40 @@ export async function POST(request) {
     );
 
     if (existingRows.length > 0) {
+      const existingConversationId = existingRows[0].conversation_id;
+      const gate = await canMessage(
+        loggedInUserId,
+        targetUserId,
+        existingConversationId
+      );
+
+      if (!gate.allowed) {
+        await connection.rollback();
+        return NextResponse.json(
+          { success: false, code: gate.code, message: gate.message },
+          { status: gate.status || 403 }
+        );
+      }
+
       await connection.commit();
       return NextResponse.json(
         {
           success: true,
-          conversationId: existingRows[0].conversation_id,
+          conversationId: existingConversationId,
           isNew: false,
         },
         { status: 200 }
+      );
+    }
+
+    // Private target: only accepted friends (or a target who already
+    // messaged first) may start a conversation.
+    const gate = await canMessage(loggedInUserId, targetUserId, null);
+    if (!gate.allowed) {
+      await connection.rollback();
+      return NextResponse.json(
+        { success: false, code: gate.code, message: gate.message },
+        { status: gate.status || 403 }
       );
     }
 

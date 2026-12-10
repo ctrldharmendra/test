@@ -77,6 +77,26 @@ const upgradeStatus = (cur, next) =>
     fetchConversations();
   }, [fetchConversations]);
 
+  // Listing refresh keeps previews/unread correct after messages expire.
+  useEffect(() => {
+    const interval = setInterval(() => fetchConversations(), 30000);
+
+    const onVisible = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        fetchConversations();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, [fetchConversations]);
+
   // selectedConvo ka latest value ref me sync rakho
   useEffect(() => {
     selectedConvoRef.current = selectedConvo;

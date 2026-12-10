@@ -54,6 +54,32 @@ export async function POST(request, { params }) {
       );
     }
 
+    // Restricted viewers cannot interact with a hidden dp like list.
+    const [privacyRows] = await connection.execute(
+      `SELECT u.is_private, COALESCE(ps.hide_dp_likes, 0) AS hide_dp_likes,
+              fr.id AS friendship_id
+         FROM users u
+         LEFT JOIN user_privacy_settings ps ON ps.user_id = u.id
+         LEFT JOIN friendships fr
+           ON fr.user_low_id = LEAST(u.id, ?)
+          AND fr.user_high_id = GREATEST(u.id, ?)
+          AND fr.status = 'accepted'
+        WHERE u.id = ? LIMIT 1`,
+      [loggedInUserId, loggedInUserId, profileUserId]
+    );
+
+    if (
+      Number(privacyRows[0]?.is_private) === 1 &&
+      !privacyRows[0]?.friendship_id &&
+      Number(privacyRows[0]?.hide_dp_likes) === 1
+    ) {
+      await connection.rollback();
+      return NextResponse.json(
+        { success: false, message: "This profile is private" },
+        { status: 403 }
+      );
+    }
+
     // CHECK EXISTING LIKE
 
     const [existingLike] = await connection.execute(

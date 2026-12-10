@@ -2,8 +2,13 @@
 
 
 // --------------------------NEW 
+// Load .env.local first (if present), then .env without overriding it.
 require("dotenv").config({ path: ".env.local" });
+require("dotenv").config();
 
+const crypto = require("crypto");
+const path = require("path");
+const { unlink } = require("fs/promises");
 const { createServer } = require("http");
 const { parse } = require("url");
 const { Server } = require("socket.io");
@@ -90,6 +95,7 @@ const server = createServer((req, res) => {
         broadcastOnlineStatus(io, currentUserId, true);
       }
             markDeliveredForUser(io, currentUserId);
+            flushEphemeralForUser(io, currentUserId);
     });
 
 
@@ -104,7 +110,7 @@ const server = createServer((req, res) => {
 
 
     // MESSAGE: SEND
-    socket.on("message:send", async ({ conversationId, type, content, imageUrl, replyToMessageId, tempId }) => {
+    socket.on("message:send", async ({ conversationId, type, content, imageUrl, replyToMessageId, tempId, clientMessageId }) => {
       try {
         if (!currentUserId) return;
 
@@ -120,20 +126,43 @@ const server = createServer((req, res) => {
 
         const db = await getDb();
 
-        // sirf conversation ke participants hi message bhej sakte hai
-        const [participants] = await db.execute(
-          `SELECT user_id FROM conversation_participants WHERE conversation_id = ?`,
+        // Participants + conversation mode in one lookup.
+        const [rows] = await db.execute(
+          `SELECT cp.user_id, c.disappear_mode
+             FROM conversation_participants cp
+             INNER JOIN conversations c ON c.id = cp.conversation_id
+            WHERE cp.conversation_id = ?`,
           [convId]
         );
 
-        if (!participants.some((p) => Number(p.user_id) === currentUserId)) {
+        if (!rows.some((p) => Number(p.user_id) === currentUserId)) {
           socket.emit("message:error", { tempId, message: "Not allowed" });
           return;
         }
 
-        const recipientId = participants.find(
+        const recipientId = rows.find(
           (p) => Number(p.user_id) !== currentUserId
         )?.user_id;
+
+        if (!recipientId) {
+          socket.emit("message:error", { tempId, message: "Not allowed" });
+          return;
+        }
+
+        const mode = rows[0]?.disappear_mode || "off";
+
+        // Friend gate: private users can only be messaged by accepted friends
+        // (or by someone they already messaged first in this conversation).
+        const { canMessage } = await import("./src/lib/privacy.js");
+        const gate = await canMessage(currentUserId, recipientId, convId);
+        if (!gate.allowed) {
+          socket.emit("message:error", {
+            tempId,
+            message: gate.message,
+            code: gate.code || null,
+          });
+          return;
+        }
 
         // Sender details ride along so a backgrounded mobile client can show a
         // meaningful system notification (and open the right chat on tap).
@@ -143,76 +172,127 @@ const server = createServer((req, res) => {
         );
         const sender = senderRows[0] || {};
 
+        // ---------------- no_store mode ----------------
+        if (mode === "no_store") {
+          if (isImage) {
+            socket.emit("message:error", {
+              tempId,
+              message: "Images cannot be sent when messages are not saved",
+            });
+            return;
+          }
 
-//  ---------------------------------
-let finalImageUrl = null;
+          const text = String(content || "").slice(0, 4000);
+          const cmid =
+            clientMessageId && String(clientMessageId).trim()
+              ? String(clientMessageId).trim()
+              : crypto.randomUUID();
 
-if (isImage) {
-  const isBuffer =
-    Buffer.isBuffer(imageUrl) || imageUrl instanceof Uint8Array;
-  const isString = typeof imageUrl === "string" && imageUrl.trim().length > 0;
+          await db.execute(
+            `INSERT INTO ephemeral_pending_messages
+               (client_message_id, conversation_id, sender_id, recipient_id,
+                message_type, content, image_url, expires_at)
+             VALUES (?, ?, ?, ?, 'text', ?, NULL, DATE_ADD(NOW(), INTERVAL 7 DAY))
+             ON DUPLICATE KEY UPDATE
+               content = VALUES(content),
+               image_url = VALUES(image_url)`,
+            [cmid, convId, currentUserId, recipientId, text]
+          );
 
-  if (isString && imageUrl.trim().startsWith("https://")) {
-    finalImageUrl = imageUrl.trim();
-  } else if (
-    isBuffer ||
-    (isString &&
-      !imageUrl.trim().startsWith("/") &&
-      !imageUrl.trim().startsWith("file://") &&
-      !imageUrl.trim().startsWith("content://"))
-  ) {
-    const uploaded = await uploadBase64OrUriToCloudinary(imageUrl, {
-      folder: "messages",
-    });
-    finalImageUrl = uploaded.url;
-  } else {
-    console.error("Rejected imageUrl payload:", typeof imageUrl, String(imageUrl).slice(0, 80));
-    socket.emit("message:error", {
-      tempId,
-      message: "Invalid image format",
-    });
-    return;
-  }
-}
-//  ---------------------------------
+          await db.execute(
+            `UPDATE conversations
+                SET last_message_at = NOW(),
+                    last_reaction_message_id = NULL,
+                    last_reaction_user_id = NULL,
+                    last_reaction_emoji = NULL,
+                    last_reaction_at = NULL
+              WHERE id = ?`,
+            [convId]
+          );
+
+          const ephemeralPayload = {
+            id: cmid,
+            clientMessageId: cmid,
+            conversationId: convId,
+            senderId: currentUserId,
+            type: "text",
+            content: text,
+            imageUrl: null,
+            replyTo: null,
+            isEdited: false,
+            isDeleted: false,
+            reactions: [],
+            status: "sent",
+            deliveredAt: null,
+            createdAt: new Date().toISOString(),
+            tempId: tempId || null,
+            ephemeral: true,
+            expiresInSeconds: null,
+            senderName: sender.fullname || sender.username || "Someone",
+            senderUsername: sender.username || "",
+            senderImage: sender.dp || "",
+          };
+
+          io.to(`user:${currentUserId}`).emit("message:new", ephemeralPayload);
+          io.to(`user:${recipientId}`).emit("message:new", ephemeralPayload);
+          return;
+        }
+
+        // ---------------- timed / off modes ----------------
+        const hours =
+          mode === "5h" ? 5 : mode === "12h" ? 12 : mode === "24h" ? 24 : null;
+
+        const insertParams = [
+          convId,
+          currentUserId,
+          type,
+          content || null,
+          imageUrl || null,
+          replyToMessageId || null,
+        ];
 
         const [result] = await db.execute(
-          `
-            INSERT INTO messages
-              (conversation_id, sender_id, message_type, content, image_url, reply_to_message_id)
-            VALUES (?, ?, ?, ?, ?, ?)
-          `,
-          [convId, currentUserId, type, content || null, finalImageUrl || null, replyToMessageId || null]
+          `INSERT INTO messages
+             (conversation_id, sender_id, message_type, content, image_url,
+              reply_to_message_id, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ${
+             hours ? "DATE_ADD(NOW(), INTERVAL ? HOUR)" : "NULL"
+           })`,
+          hours ? [...insertParams, hours] : insertParams
         );
 
         await db.execute(
-          `
-            UPDATE conversations
-            SET last_message_at = NOW(),
-                last_reaction_message_id = NULL,
-                last_reaction_user_id = NULL,
-                last_reaction_emoji = NULL,
-                last_reaction_at = NULL
-            WHERE id = ?
-          `,
+          `UPDATE conversations
+              SET last_message_at = NOW(),
+                  last_reaction_message_id = NULL,
+                  last_reaction_user_id = NULL,
+                  last_reaction_emoji = NULL,
+                  last_reaction_at = NULL
+            WHERE id = ?`,
           [convId]
         );
 
         let replyPreview = null;
         if (replyToMessageId) {
           const [replyRows] = await db.execute(
-            `SELECT id, sender_id, message_type, content, image_url, is_deleted FROM messages WHERE id = ? AND conversation_id = ?`,
+            `SELECT id, sender_id, message_type, content, image_url, is_deleted,
+                    (expires_at IS NULL OR expires_at > NOW()) AS not_expired
+               FROM messages
+              WHERE id = ? AND conversation_id = ?
+              LIMIT 1`,
             [replyToMessageId, convId]
           );
           if (replyRows.length > 0) {
             const r = replyRows[0];
+            const expired = !Number(r.not_expired);
             replyPreview = {
               id: r.id,
               senderId: r.sender_id,
-              type: r.message_type,
-              content: r.is_deleted ? null : r.content,
-              imageUrl: r.is_deleted ? null : r.image_url,
+              type: expired ? null : r.message_type,
+              content: expired || r.is_deleted ? null : r.content,
+              imageUrl: expired || r.is_deleted ? null : r.image_url,
               isDeleted: Boolean(r.is_deleted),
+              isExpired: expired,
             };
           }
         }
@@ -232,34 +312,34 @@ if (isImage) {
           deliveredAt: null,
           createdAt: new Date().toISOString(),
           tempId: tempId || null,
+          ephemeral: false,
+          expiresInSeconds: hours ? hours * 60 * 60 : null,
           senderName: sender.fullname || sender.username || "Someone",
           senderUsername: sender.username || "",
           senderImage: sender.dp || "",
         };
 
-        // 1) PEHLE sender ko (uske saare tabs), taaki optimistic message real id le le
-        //    isse pehle ki receiver ka "delivered" event aaye
+        // 1) Sender first (all tabs) so the optimistic message adopts the real id.
         io.to(`user:${currentUserId}`).emit("message:new", messagePayload);
 
-        // 2) phir receiver ko
-        if (recipientId) {
-          io.to(`user:${recipientId}`).emit("message:new", messagePayload);
+        // 2) Then the receiver.
+        io.to(`user:${recipientId}`).emit("message:new", messagePayload);
 
-          const [unreadRows] = await db.execute(
-            `
-              SELECT COUNT(*) AS count FROM messages m
-              INNER JOIN conversation_participants cp
-                ON cp.conversation_id = m.conversation_id AND cp.user_id = ?
-              WHERE m.sender_id != ?
-                AND (cp.last_read_message_id IS NULL OR m.id > cp.last_read_message_id)
-            `,
-            [recipientId, recipientId]
-          );
+        const [unreadRows] = await db.execute(
+          `
+            SELECT COUNT(*) AS count FROM messages m
+            INNER JOIN conversation_participants cp
+              ON cp.conversation_id = m.conversation_id AND cp.user_id = ?
+            WHERE m.sender_id != ?
+              AND (m.expires_at IS NULL OR m.expires_at > NOW())
+              AND (cp.last_read_message_id IS NULL OR m.id > cp.last_read_message_id)
+          `,
+          [recipientId, recipientId]
+        );
 
-          io.to(`user:${recipientId}`).emit("unread:count-updated", {
-            totalUnreadCount: Number(unreadRows[0].count),
-          });
-        }
+        io.to(`user:${recipientId}`).emit("unread:count-updated", {
+          totalUnreadCount: Number(unreadRows[0].count),
+        });
       } catch (error) {
         console.error("message:send error:", error);
         socket.emit("message:error", { tempId, message: "Failed to send message" });
@@ -382,6 +462,7 @@ if (isImage) {
             INNER JOIN conversation_participants cp
               ON cp.conversation_id = m.conversation_id AND cp.user_id = ?
             WHERE m.sender_id != ?
+              AND (m.expires_at IS NULL OR m.expires_at > NOW())
               AND (cp.last_read_message_id IS NULL OR m.id > cp.last_read_message_id)
           `,
           [currentUserId, currentUserId]
@@ -475,7 +556,9 @@ socket.on("message:react", async ({ messageId, emoji }) => {
     const db = await getDb();
 
     const [msgRows] = await db.execute(
-      `SELECT sender_id, conversation_id, message_type, content, is_deleted FROM messages WHERE id = ?`,
+      `SELECT sender_id, conversation_id, message_type, content, is_deleted
+         FROM messages
+        WHERE id = ? AND (expires_at IS NULL OR expires_at > NOW())`,
       [messageId]
     );
     if (msgRows.length === 0) return;
@@ -584,10 +667,35 @@ socket.on("message:react", async ({ messageId, emoji }) => {
 });
 
     // MESSAGE: READ (unread clear + "seen" for sender)
-    socket.on("message:read", async ({ conversationId, lastMessageId }) => {
+    socket.on("message:read", async ({ conversationId, lastMessageId, clientMessageId }) => {
       try {
         if (!currentUserId) return;
+
+        const convId = Number(conversationId);
+        const lastId = Number(lastMessageId);
+        if (!Number.isInteger(convId)) return;
+
         const db = await getDb();
+
+        const [participants] = await db.execute(
+          `SELECT user_id FROM conversation_participants WHERE conversation_id = ? AND user_id != ?`,
+          [convId, currentUserId]
+        );
+        const otherUserId = participants[0]?.user_id;
+
+        // Ephemeral messages have no numeric id: the read receipt is
+        // socket-only and is never persisted.
+        if (!Number.isInteger(lastId)) {
+          if (otherUserId && clientMessageId) {
+            io.to(`user:${otherUserId}`).emit("message:seen", {
+              conversationId: convId,
+              readByUserId: currentUserId,
+              clientMessageId: String(clientMessageId),
+              ephemeral: true,
+            });
+          }
+          return;
+        }
 
         // Only ever move the read-pointer FORWARD. Out-of-order / stale
         // `message:read` events must not rewind it, otherwise already-read
@@ -596,20 +704,14 @@ socket.on("message:react", async ({ messageId, emoji }) => {
           `UPDATE conversation_participants
            SET last_read_message_id = GREATEST(COALESCE(last_read_message_id, 0), ?)
            WHERE conversation_id = ? AND user_id = ?`,
-          [lastMessageId, conversationId, currentUserId]
+          [lastId, convId, currentUserId]
         );
 
-        const [participants] = await db.execute(
-          `SELECT user_id FROM conversation_participants WHERE conversation_id = ? AND user_id != ?`,
-          [conversationId, currentUserId]
-        );
-
-        const otherUserId = participants[0]?.user_id;
         if (otherUserId) {
           io.to(`user:${otherUserId}`).emit("message:seen", {
-            conversationId,
+            conversationId: convId,
             readByUserId: currentUserId,
-            lastReadMessageId: lastMessageId,
+            lastReadMessageId: lastId,
           });
         }
 
@@ -620,6 +722,7 @@ socket.on("message:react", async ({ messageId, emoji }) => {
             INNER JOIN conversation_participants cp
               ON cp.conversation_id = m.conversation_id AND cp.user_id = ?
             WHERE m.sender_id != ?
+              AND (m.expires_at IS NULL OR m.expires_at > NOW())
               AND (cp.last_read_message_id IS NULL OR m.id > cp.last_read_message_id)
           `,
           [currentUserId, currentUserId]
@@ -630,6 +733,102 @@ socket.on("message:react", async ({ messageId, emoji }) => {
         });
       } catch (error) {
         console.error("message:read error:", error);
+      }
+    });
+
+    // CONVERSATION: SET DISAPPEARING MESSAGES MODE
+    socket.on("conversation:set-disappear", async ({ conversationId, mode }) => {
+      try {
+        if (!currentUserId) return;
+
+        const convId = Number(conversationId);
+        const allowedModes = ["off", "5h", "12h", "24h", "no_store"];
+
+        if (!Number.isInteger(convId) || !allowedModes.includes(mode)) {
+          socket.emit("message:error", { message: "Invalid disappearing mode" });
+          return;
+        }
+
+        const db = await getDb();
+
+        const [participants] = await db.execute(
+          `SELECT user_id FROM conversation_participants WHERE conversation_id = ?`,
+          [convId]
+        );
+
+        if (!participants.some((p) => Number(p.user_id) === currentUserId)) {
+          socket.emit("message:error", { message: "Not allowed" });
+          return;
+        }
+
+        await db.execute(
+          `UPDATE conversations
+              SET disappear_mode = ?, disappear_set_by = ?, disappear_set_at = NOW()
+            WHERE id = ?`,
+          [mode, currentUserId, convId]
+        );
+
+        const [rows] = await db.execute(
+          `SELECT disappear_mode, disappear_set_by, disappear_set_at
+             FROM conversations WHERE id = ? LIMIT 1`,
+          [convId]
+        );
+
+        const payload = {
+          conversationId: convId,
+          mode: rows[0]?.disappear_mode || mode,
+          setBy: rows[0]?.disappear_set_by || currentUserId,
+          setAt: rows[0]?.disappear_set_at || null,
+        };
+
+        for (const p of participants) {
+          io.to(`user:${p.user_id}`).emit(
+            "conversation:disappear-updated",
+            payload
+          );
+        }
+      } catch (error) {
+        console.error("conversation:set-disappear error:", error);
+        socket.emit("message:error", {
+          message: "Failed to update disappearing mode",
+        });
+      }
+    });
+
+    // MESSAGE: ACK EPHEMERAL (no_store buffer row)
+    socket.on("message:ack-ephemeral", async ({ clientMessageId }) => {
+      try {
+        if (!currentUserId || !clientMessageId) return;
+
+        const db = await getDb();
+        const cmid = String(clientMessageId);
+
+        const [rows] = await db.execute(
+          `SELECT id, conversation_id, sender_id
+             FROM ephemeral_pending_messages
+            WHERE client_message_id = ? AND recipient_id = ?
+            LIMIT 1`,
+          [cmid, currentUserId]
+        );
+
+        if (rows.length === 0) return;
+
+        const row = rows[0];
+
+        await db.execute(
+          `DELETE FROM ephemeral_pending_messages
+            WHERE id = ? AND recipient_id = ?`,
+          [row.id, currentUserId]
+        );
+
+        io.to(`user:${row.sender_id}`).emit("message:delivered", {
+          conversationId: row.conversation_id,
+          senderId: row.sender_id,
+          clientMessageId: cmid,
+          ephemeral: true,
+        });
+      } catch (error) {
+        console.error("message:ack-ephemeral error:", error);
       }
     });
 
@@ -696,6 +895,20 @@ socket.on("message:react", async ({ messageId, emoji }) => {
     });
   });
 
+  // PURGE JOB — expired messages / stale ephemeral buffers, every 10 minutes.
+  let purging = false;
+  setInterval(async () => {
+    if (purging) return;
+    purging = true;
+    try {
+      await purgeExpiredMessages();
+    } catch (error) {
+      console.error("Purge job error:", error);
+    } finally {
+      purging = false;
+    }
+  }, 10 * 60 * 1000);
+
   server.listen(port, () => {
     console.log(`> Ready on http://${hostname}:${port}`);
     console.log(`> Socket.io listening on path /api/socket_io`);
@@ -735,6 +948,7 @@ async function markDeliveredForUser(io, userId) {
         INNER JOIN conversation_participants cp
           ON cp.conversation_id = m.conversation_id AND cp.user_id = ?
         WHERE m.sender_id != ? AND m.delivered_at IS NULL
+          AND (m.expires_at IS NULL OR m.expires_at > NOW())
         GROUP BY m.conversation_id, m.sender_id
       `,
       [userId, userId]
@@ -764,4 +978,84 @@ async function markDeliveredForUser(io, userId) {
   } catch (error) {
     console.error("markDeliveredForUser error:", error);
   }
+}
+// FLUSH EPHEMERAL BUFFER FOR A RECONNECTING USER
+async function flushEphemeralForUser(io, userId) {
+  try {
+    const db = await getDb();
+
+    const [rows] = await db.execute(
+      `SELECT e.client_message_id, e.conversation_id, e.sender_id,
+              e.message_type, e.content, e.image_url, e.created_at,
+              u.fullname, u.username, u.dp
+         FROM ephemeral_pending_messages e
+         INNER JOIN users u ON u.id = e.sender_id
+        WHERE e.recipient_id = ?
+        ORDER BY e.id ASC`,
+      [userId]
+    );
+
+    for (const row of rows) {
+      io.to(`user:${userId}`).emit("message:new", {
+        id: row.client_message_id,
+        clientMessageId: row.client_message_id,
+        conversationId: row.conversation_id,
+        senderId: row.sender_id,
+        type: row.message_type,
+        content: row.content,
+        imageUrl: row.image_url,
+        replyTo: null,
+        isEdited: false,
+        isDeleted: false,
+        reactions: [],
+        status: "sent",
+        deliveredAt: null,
+        createdAt: row.created_at,
+        tempId: null,
+        ephemeral: true,
+        expiresInSeconds: null,
+        senderName: row.fullname || row.username || "Someone",
+        senderUsername: row.username || "",
+        senderImage: row.dp || "",
+      });
+    }
+  } catch (error) {
+    console.error("flushEphemeralForUser error:", error);
+  }
+}
+
+// PURGE EXPIRED MESSAGES (expired > 1 hour) AND STALE EPHEMERAL BUFFERS
+async function purgeExpiredMessages() {
+  const db = await getDb();
+
+  const [expiredImages] = await db.execute(
+    `SELECT id, image_url FROM messages
+      WHERE expires_at IS NOT NULL
+        AND expires_at < NOW() - INTERVAL 1 HOUR
+        AND image_url IS NOT NULL`
+  );
+
+  for (const row of expiredImages) {
+    const url = row.image_url;
+    if (typeof url === "string" && url.startsWith("/uploads/")) {
+      const filePath = path.join(process.cwd(), "public", url);
+      try {
+        await unlink(filePath);
+      } catch (error) {
+        if (error.code !== "ENOENT") {
+          console.error("Failed to delete expired message image:", error);
+        }
+      }
+    }
+  }
+
+  await db.execute(
+    `DELETE FROM messages
+      WHERE expires_at IS NOT NULL
+        AND expires_at < NOW() - INTERVAL 1 HOUR`
+  );
+
+  await db.execute(
+    `DELETE FROM ephemeral_pending_messages WHERE expires_at < NOW()`
+  );
 }
