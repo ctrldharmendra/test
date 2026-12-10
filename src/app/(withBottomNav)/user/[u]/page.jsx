@@ -41,6 +41,10 @@ const [postPage, setpostPage] = useState();
 const [postCount, setpostCount] = useState();
 const [friendship, setFriendship] = useState({ status: "none", friendshipId: null });
 const [friendBusy, setFriendBusy] = useState(false);
+// Reject flow: the addressee picks how long the requester must wait.
+const RE_REQUEST_COOLDOWN_OPTIONS = [1, 3, 7, 14, 30];
+const [rejectPickerOpen, setRejectPickerOpen] = useState(false);
+const [rejectDays, setRejectDays] = useState(7);
 const [postsHidden, setPostsHidden] = useState(false);
 const [refreshKey, setRefreshKey] = useState(0);
   const loggedInUserId = useSelector((state) => state?.userState?.loggedInUserId);
@@ -122,6 +126,7 @@ useEffect(() => {
     setFriendship({
       status: "pending_received",
       friendshipId: p.friendshipId,
+      isRequester: false,
     });
     toast(
       `${p.requester?.fullname || p.requester?.username || "Someone"} sent you a friend request`
@@ -138,13 +143,24 @@ useEffect(() => {
 
     if (Number(p.respondedBy) === Number(loggedInUserId)) return;
 
-    setFriendship((prev) => ({ ...prev, status: p.status }));
+    setFriendship((prev) => ({
+      ...prev,
+      status: p.status,
+      // This side did not respond, so it is the one that sent the request.
+      isRequester: true,
+      reRequestAfter: p.reRequestAfter || null,
+      canReRequest: p.status === "rejected" ? false : undefined,
+    }));
 
     if (p.status === "accepted") {
       toast.success(`${currentUser?.fullName || "User"} accepted your friend request`);
       setRefreshKey((k) => k + 1);
     } else if (p.status === "rejected") {
-      toast.error(`${currentUser?.fullName || "User"} rejected your friend request`);
+      toast.error(
+        p.reRequestAfter
+          ? `${currentUser?.fullName || "User"} rejected your friend request. You can request again on ${formatReRequestDate(p.reRequestAfter)}`
+          : `${currentUser?.fullName || "User"} rejected your friend request`
+      );
     }
   };
 
@@ -202,7 +218,7 @@ const cancelFriendRequest = async () => {
   }
 };
 
-const respondFriendRequest = async (action) => {
+const respondFriendRequest = async (action, cooldownDays) => {
   if (friendBusy || !friendship.friendshipId) return;
   setFriendBusy(true);
 
@@ -210,14 +226,28 @@ const respondFriendRequest = async (action) => {
     const res = await axiosInstance.post("/api/friends/respond", {
       friendshipId: friendship.friendshipId,
       action,
+      ...(action === "reject" ? { cooldownDays } : {}),
     });
 
     setFriendship((prev) => ({
       ...prev,
       status: res?.data?.friendship?.status || (action === "accept" ? "accepted" : "rejected"),
+      // Only the addressee can respond, so this viewer never sent the request.
+      isRequester: false,
+      reRequestAfter: res?.data?.friendship?.reRequestAfter || null,
+      canReRequest: res?.data?.friendship?.canReRequest,
+      daysRemaining: res?.data?.friendship?.cooldownDays ?? undefined,
     }));
 
-    toast.success(action === "accept" ? "Friend request accepted" : "Friend request rejected");
+    setRejectPickerOpen(false);
+
+    toast.success(
+      action === "accept"
+        ? "Friend request accepted"
+        : `Friend request rejected. They can request again in ${cooldownDays} day${
+            cooldownDays === 1 ? "" : "s"
+          }`
+    );
 
     if (action === "accept") setRefreshKey((k) => k + 1);
   } catch (error) {
@@ -264,6 +294,20 @@ const respondFriendRequest = async (action) => {
 
 
 
+
+  function formatReRequestDate(value) {
+    if (!value) return "";
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) return "";
+
+    return date.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  }
 
   const formatDob = (dob) => {
     return new Date(dob).toLocaleDateString(
@@ -527,26 +571,71 @@ if(!loggedInUserId) return (
           {loggedInUserId != currentUser?.id && (
             <div className="mt-4 space-y-2">
               {friendship.status === "pending_received" ? (
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => respondFriendRequest("accept")}
-                    disabled={friendBusy}
-                    className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-white py-3 text-sm font-semibold text-black transition active:scale-[0.98] disabled:opacity-60"
-                  >
-                    <FaCheck className="text-xs" />
-                    Accept
-                  </button>
+                <div className="space-y-2">
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRejectPickerOpen(false);
+                        respondFriendRequest("accept");
+                      }}
+                      disabled={friendBusy}
+                      className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-white py-3 text-sm font-semibold text-black transition active:scale-[0.98] disabled:opacity-60"
+                    >
+                      <FaCheck className="text-xs" />
+                      Accept
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => respondFriendRequest("reject")}
-                    disabled={friendBusy}
-                    className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-white/[0.06] py-3 text-sm font-semibold text-white/70 transition active:scale-[0.98] disabled:opacity-60"
-                  >
-                    <FaXmark className="text-xs" />
-                    Reject
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setRejectPickerOpen((open) => !open)}
+                      disabled={friendBusy}
+                      className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-white/[0.06] py-3 text-sm font-semibold text-white/70 transition active:scale-[0.98] disabled:opacity-60"
+                    >
+                      <FaXmark className="text-xs" />
+                      Reject
+                    </button>
+                  </div>
+
+                  {rejectPickerOpen && (
+                    <div className="rounded-xl border border-white/[0.08] bg-white/[0.035] p-3">
+                      <p className="text-[11px] text-white/50">
+                        If you reject, they cannot send a new request until
+                        the time you choose ends.
+                      </p>
+
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {RE_REQUEST_COOLDOWN_OPTIONS.map((days) => (
+                          <button
+                            key={days}
+                            type="button"
+                            onClick={() => setRejectDays(days)}
+                            className={`rounded-full px-3 py-1.5 text-[11px] font-semibold transition active:scale-95 ${
+                              rejectDays === days
+                                ? "bg-white text-black"
+                                : "bg-white/[0.08] text-white/70"
+                            }`}
+                          >
+                            {days} day{days === 1 ? "" : "s"}
+                          </button>
+                        ))}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => respondFriendRequest("reject", rejectDays)}
+                        disabled={friendBusy}
+                        className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-red-500 py-2.5 text-[12px] font-semibold text-white transition active:scale-[0.98] disabled:opacity-60"
+                      >
+                        <FaXmark className="text-xs" />
+                        {friendBusy
+                          ? "Rejecting..."
+                          : `Reject · allow request after ${rejectDays} day${
+                              rejectDays === 1 ? "" : "s"
+                            }`}
+                      </button>
+                    </div>
+                  )}
                 </div>
               ) : friendship.status === "pending_sent" ? (
                 <button
@@ -559,14 +648,55 @@ if(!loggedInUserId) return (
                   Requested · tap to cancel
                 </button>
               ) : friendship.status === "rejected" ? (
-                <button
-                  type="button"
-                  disabled
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-white/[0.06] py-3 text-sm font-semibold text-white/35"
-                >
-                  <FaLock className="text-sm" />
-                  Request rejected
-                </button>
+                friendship.isRequester === false ? (
+                  friendship.canReRequest ? (
+                    <button
+                      type="button"
+                      onClick={sendFriendRequest}
+                      disabled={friendBusy}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-white py-3 text-sm font-semibold text-black transition active:scale-[0.98] disabled:opacity-60"
+                    >
+                      <FaUserPlus className="text-sm" />
+                      {friendBusy ? "Sending..." : "Request friendship"}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-white/[0.06] py-3 text-sm font-semibold text-white/35"
+                    >
+                      <FaLock className="text-sm" />
+                      {friendship.reRequestAfter
+                        ? `You rejected this request · they can request again on ${formatReRequestDate(
+                            friendship.reRequestAfter
+                          )}`
+                        : "You rejected this request"}
+                    </button>
+                  )
+                ) : friendship.canReRequest ? (
+                  <button
+                    type="button"
+                    onClick={sendFriendRequest}
+                    disabled={friendBusy}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-white py-3 text-sm font-semibold text-black transition active:scale-[0.98] disabled:opacity-60"
+                  >
+                    <FaUserPlus className="text-sm" />
+                    {friendBusy ? "Sending..." : "Request friendship again"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-white/[0.06] py-3 text-sm font-semibold text-white/35"
+                  >
+                    <FaLock className="text-sm" />
+                    {friendship.reRequestAfter
+                      ? `Request rejected · request again on ${formatReRequestDate(
+                          friendship.reRequestAfter
+                        )}`
+                      : "Request rejected"}
+                  </button>
+                )
               ) : friendship.status === "accepted" || !currentUser?.isPrivate ? (
                 <button
                   type="button"
