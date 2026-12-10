@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import jwt from "jsonwebtoken";
 import db from "../../../../../lib/db";
+import { meetsMinimumAge } from "@/lib/age";
 
 export async function POST(request) {
   let connection;
@@ -42,6 +43,13 @@ export async function POST(request) {
     if (!username || !gender || !dob) {
       return NextResponse.json(
         { success: false, message: "Required fields are missing" },
+        { status: 400 }
+      );
+    }
+
+    if (!meetsMinimumAge(dob)) {
+      return NextResponse.json(
+        { success: false, message: "You must be 17 years old or older to register" },
         { status: 400 }
       );
     }
