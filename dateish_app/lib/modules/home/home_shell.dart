@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import '../../core/realtime/socket_service.dart';
 import '../../data/repositories/discover_repository.dart';
 import '../../data/repositories/feed_repository.dart';
+import '../../data/repositories/friend_repository.dart';
 import '../../data/repositories/notification_repository.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/di.dart';
@@ -105,6 +106,7 @@ class _HomeShellState extends State<HomeShell> {
         () => NotificationsController(
           Get.find<NotificationRepository>(),
           Get.find<SocketService>(),
+          Get.find<FriendRepository>(),
         ),
       );
       Get.find<NotificationsController>().markAllSeen();

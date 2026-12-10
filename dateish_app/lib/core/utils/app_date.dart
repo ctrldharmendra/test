@@ -5,9 +5,31 @@ import 'package:intl/intl.dart';
 class AppDate {
   AppDate._();
 
+  static final RegExp _zoneSuffix = RegExp(r'(Z|[+-]\d{2}:?\d{2})$');
+
   static DateTime? _parse(String? value) {
     if (value == null || value.isEmpty) return null;
-    return DateTime.tryParse(value)?.toLocal();
+
+    final raw = value.trim();
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return null;
+
+    // Every timestamp the backend produces is UTC. Values that arrive without
+    // a zone designator (a raw MySQL "2026-12-10 15:30:00", for example) were
+    // being read as device-local time, which showed chats one UTC offset away
+    // from the real time. Reinterpret those as UTC before converting.
+    if (_zoneSuffix.hasMatch(raw)) return parsed.toLocal();
+
+    return DateTime.utc(
+      parsed.year,
+      parsed.month,
+      parsed.day,
+      parsed.hour,
+      parsed.minute,
+      parsed.second,
+      parsed.millisecond,
+      parsed.microsecond,
+    ).toLocal();
   }
 
   /// "Just now", "5m ago", "3h ago", "2d ago", else "12 Sep 2026".

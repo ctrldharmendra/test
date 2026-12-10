@@ -40,6 +40,95 @@ class SessionUser {
   );
 }
 
+/// GET/PUT /api/settings/privacy — mirrors `user_privacy_settings` plus the
+/// `is_private` flag on `users`.
+class PrivacySettings {
+  const PrivacySettings({
+    this.isPrivate = false,
+    this.hideEmail = false,
+    this.hideDistance = false,
+    this.hideDp = false,
+    this.hidePosts = false,
+    this.hideAge = false,
+    this.hideDpLikes = false,
+    this.hideAddress = false,
+    this.hideGender = false,
+    this.hideFromExplore = false,
+    this.hidePostsFromFeed = false,
+  });
+
+  final bool isPrivate;
+  final bool hideEmail;
+  final bool hideDistance;
+  final bool hideDp;
+  final bool hidePosts;
+  final bool hideAge;
+  final bool hideDpLikes;
+  final bool hideAddress;
+  final bool hideGender;
+  final bool hideFromExplore;
+  final bool hidePostsFromFeed;
+
+  factory PrivacySettings.fromJson(Map<String, dynamic> json) {
+    final privacy = asMap(json['privacy']);
+    return PrivacySettings(
+      isPrivate: asBool(json['isPrivate']),
+      hideEmail: asBool(privacy['hideEmail']),
+      hideDistance: asBool(privacy['hideDistance']),
+      hideDp: asBool(privacy['hideDp']),
+      hidePosts: asBool(privacy['hidePosts']),
+      hideAge: asBool(privacy['hideAge']),
+      hideDpLikes: asBool(privacy['hideDpLikes']),
+      hideAddress: asBool(privacy['hideAddress']),
+      hideGender: asBool(privacy['hideGender']),
+      hideFromExplore: asBool(privacy['hideFromExplore']),
+      hidePostsFromFeed: asBool(privacy['hidePostsFromFeed']),
+    );
+  }
+
+  PrivacySettings copyWith({
+    bool? isPrivate,
+    bool? hideEmail,
+    bool? hideDistance,
+    bool? hideDp,
+    bool? hidePosts,
+    bool? hideAge,
+    bool? hideDpLikes,
+    bool? hideAddress,
+    bool? hideGender,
+    bool? hideFromExplore,
+    bool? hidePostsFromFeed,
+  }) => PrivacySettings(
+    isPrivate: isPrivate ?? this.isPrivate,
+    hideEmail: hideEmail ?? this.hideEmail,
+    hideDistance: hideDistance ?? this.hideDistance,
+    hideDp: hideDp ?? this.hideDp,
+    hidePosts: hidePosts ?? this.hidePosts,
+    hideAge: hideAge ?? this.hideAge,
+    hideDpLikes: hideDpLikes ?? this.hideDpLikes,
+    hideAddress: hideAddress ?? this.hideAddress,
+    hideGender: hideGender ?? this.hideGender,
+    hideFromExplore: hideFromExplore ?? this.hideFromExplore,
+    hidePostsFromFeed: hidePostsFromFeed ?? this.hidePostsFromFeed,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'isPrivate': isPrivate,
+    'privacy': {
+      'hideEmail': hideEmail,
+      'hideDistance': hideDistance,
+      'hideDp': hideDp,
+      'hidePosts': hidePosts,
+      'hideAge': hideAge,
+      'hideDpLikes': hideDpLikes,
+      'hideAddress': hideAddress,
+      'hideGender': hideGender,
+      'hideFromExplore': hideFromExplore,
+      'hidePostsFromFeed': hidePostsFromFeed,
+    },
+  };
+}
+
 /// Minimal author block attached to posts / conversations.
 class UserSummary {
   const UserSummary({
@@ -154,6 +243,8 @@ class ProfileUser {
     required this.isOnline,
     this.latitude,
     this.longitude,
+    this.isPrivate = false,
+    this.isRestricted = false,
   });
 
   final int id;
@@ -172,6 +263,12 @@ class ProfileUser {
   final double? latitude;
   final double? longitude;
 
+  /// Private accounts only accept messages from friends.
+  final bool isPrivate;
+
+  /// A private account seen by a non-friend; personal details are masked.
+  final bool isRestricted;
+
   factory ProfileUser.fromJson(Map<String, dynamic> json) => ProfileUser(
     id: asInt(json['id']),
     username: asString(json['username']),
@@ -188,6 +285,8 @@ class ProfileUser {
     isOnline: asBool(json['isOnline']),
     latitude: asDoubleOrNull(json['latitude']),
     longitude: asDoubleOrNull(json['longitude']),
+    isPrivate: asBool(json['isPrivate']),
+    isRestricted: asBool(json['isRestricted']),
   );
 
   ProfileUser copyWith({int? dpLikeCount, bool? dpLikedByMe, bool? isOnline}) {
@@ -207,6 +306,8 @@ class ProfileUser {
       isOnline: isOnline ?? this.isOnline,
       latitude: latitude,
       longitude: longitude,
+      isPrivate: isPrivate,
+      isRestricted: isRestricted,
     );
   }
 }

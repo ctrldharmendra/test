@@ -6,18 +6,21 @@ import '../../core/network/api_exception.dart';
 import '../../core/realtime/socket_service.dart';
 import '../../core/utils/app_toast.dart';
 import '../../data/models/notification_model.dart';
+import '../../data/repositories/friend_repository.dart';
 import '../../data/repositories/notification_repository.dart';
 
 class NotificationsController extends GetxController {
-  NotificationsController(this._repo, this._socket);
+  NotificationsController(this._repo, this._socket, this._friends);
 
   final NotificationRepository _repo;
   final SocketService _socket;
+  final FriendRepository _friends;
 
   final RxList<AppNotification> notifications = <AppNotification>[].obs;
   final RxBool loading = true.obs;
   final RxString error = ''.obs;
   final RxBool unreadOnly = false.obs;
+  final RxBool responding = false.obs;
 
   StreamSubscription<Map<String, dynamic>>? _sub;
   StreamSubscription<Map<String, dynamic>>? _resumeSub;
@@ -49,11 +52,20 @@ class NotificationsController extends GetxController {
           isSeen: true,
           isRead: false,
           createdAt:
-              '${event['createdAt'] ?? DateTime.now().toIso8601String()}',
+              '${event['createdAt'] ?? DateTime.now().toUtc().toIso8601String()}',
           userId: actorId,
           username: actor is Map ? '${actor['username'] ?? ''}' : '',
           fullName: actorName,
           image: actor is Map ? '${actor['dp'] ?? ''}' : '',
+          friendshipId: event['friendshipId'] == null
+              ? null
+              : _int(event['friendshipId']),
+          friendshipStatus: '${event['type']}' == 'friend_request'
+              ? 'pending'
+              : null,
+          reRequestAfter: event['reRequestAfter'] == null
+              ? null
+              : '${event['reRequestAfter']}',
         ),
       );
       unreadOnly.value = unreadOnly.value;
@@ -130,6 +142,51 @@ class NotificationsController extends GetxController {
       AppToast.success('All notifications marked as read');
     } catch (_) {
       AppToast.error('Could not mark notifications as read');
+    }
+  }
+
+  /// Accept / reject a friend request straight from the alerts list.
+  Future<void> respondToFriendRequest(
+    AppNotification notification,
+    String action, {
+    int cooldownDays = 7,
+  }) async {
+    final friendshipId = notification.friendshipId;
+    if (friendshipId == null || responding.value) return;
+
+    responding.value = true;
+    try {
+      final next = await _friends.respond(
+        friendshipId: friendshipId,
+        action: action,
+        cooldownDays: cooldownDays,
+      );
+
+      final index = notifications.indexWhere(
+        (item) => item.id == notification.id,
+      );
+      if (index != -1) {
+        notifications[index] = notifications[index].copyWith(
+          friendshipStatus: next.status,
+          reRequestAfter: next.reRequestAfter,
+          isRead: true,
+          isSeen: true,
+        );
+      }
+
+      if (action == 'accept') {
+        AppToast.success('Friend request accepted');
+      } else {
+        AppToast.success(
+          'Rejected. They can ask again in $cooldownDays day${cooldownDays == 1 ? '' : 's'}',
+        );
+      }
+    } on ApiException catch (exception) {
+      AppToast.error(exception.message);
+    } catch (_) {
+      AppToast.error('Could not respond to the request');
+    } finally {
+      responding.value = false;
     }
   }
 

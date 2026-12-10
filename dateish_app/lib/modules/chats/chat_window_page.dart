@@ -35,6 +35,7 @@ class _ChatWindowPageState extends State<ChatWindowPage> {
   final ScrollController _scroll = ScrollController();
   final FocusNode _focus = FocusNode();
   int _lastCount = 0;
+  Object? _lastTail;
   final Map<Object, GlobalKey> _bubbleKeys = {};
   int? _highlightedId;
 
@@ -52,11 +53,7 @@ class _ChatWindowPageState extends State<ChatWindowPage> {
       tag: 'chat-${args.conversationId}',
     );
 
-    _controller.messages.listen((list) {
-      final grew = list.length > _lastCount;
-      _lastCount = list.length;
-      if (grew) _scrollToBottom();
-    });
+    _controller.messages.listen(_onMessagesChanged);
 
     _scroll.addListener(_onScroll);
   }
@@ -96,6 +93,45 @@ class _ChatWindowPageState extends State<ChatWindowPage> {
     }
   }
 
+  /// Only follow the conversation when something was actually appended at the
+  /// bottom. An older page prepended at the top must leave the reader looking
+  /// at the exact bubble they were on.
+  void _onMessagesChanged(List<Message> list) {
+    final previousCount = _lastCount;
+    final previousMax = _scroll.hasClients
+        ? _scroll.position.maxScrollExtent
+        : 0.0;
+    final previousOffset = _scroll.hasClients ? _scroll.position.pixels : 0.0;
+    _lastCount = list.length;
+
+    if (list.isEmpty) {
+      _lastTail = null;
+      return;
+    }
+
+    final tail = list.last.id ?? list.last.tempId;
+    final appended = tail != _lastTail;
+    _lastTail = tail;
+
+    if (appended) {
+      final mine = list.last.senderId == _controller.myId;
+      final nearBottom = !_scroll.hasClients
+          ? true
+          : previousMax - previousOffset < 140;
+      if (previousCount == 0 || mine || nearBottom) _scrollToBottom();
+      return;
+    }
+
+    if (list.length > previousCount) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scroll.hasClients) return;
+        final delta = _scroll.position.maxScrollExtent - previousMax;
+        if (delta <= 0) return;
+        _scroll.jumpTo(previousOffset + delta);
+      });
+    }
+  }
+
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scroll.hasClients) return;
@@ -120,6 +156,21 @@ class _ChatWindowPageState extends State<ChatWindowPage> {
       appBar: AppBar(
         backgroundColor: AppColors.background,
         titleSpacing: 0,
+        actions: [
+          Obx(() {
+            final mode = _controller.disappearMode.value;
+            final active = mode != 'off' && mode.isNotEmpty;
+            return IconButton(
+              onPressed: _showDisappearOptions,
+              icon: Icon(
+                active ? Icons.timer : Icons.timer_outlined,
+                size: 19,
+                color: active ? AppColors.accent : Colors.white70,
+              ),
+              tooltip: 'Disappearing messages',
+            );
+          }),
+        ],
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new, size: 18),
           onPressed: Get.back,
@@ -188,6 +239,7 @@ class _ChatWindowPageState extends State<ChatWindowPage> {
       body: Column(
         children: [
           _ConnectionBanner(socket: Get.find<SocketService>()),
+          _DisappearBanner(controller: _controller),
           Expanded(
             child: Obx(() {
               if (_controller.loading.value) {
@@ -298,6 +350,10 @@ class _ChatWindowPageState extends State<ChatWindowPage> {
                     onLongPress: mine && message.id == null
                         ? null
                         : () => _showMessageActions(message),
+                    onTapReactions: message.reactions.isEmpty
+                        ? null
+                        : () => _showReactions(message),
+                    myUserId: _controller.myId,
                   );
                 },
               );
@@ -329,6 +385,71 @@ class _ChatWindowPageState extends State<ChatWindowPage> {
             onSend: _send,
           ),
         ],
+      ),
+    );
+  }
+
+  /// Off / 5h / 12h / 24h — the same modes the web offers.
+  void _showDisappearOptions() {
+    const options = <String, String>{
+      'off': 'Off',
+      '5h': '5 hours',
+      '12h': '12 hours',
+      '24h': '24 hours',
+    };
+    final current = _controller.disappearMode.value;
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.menu,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Disappearing messages',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'New messages disappear for both of you after the time you pick.',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  color: Colors.white.withValues(alpha: 0.45),
+                ),
+              ),
+              const SizedBox(height: 10),
+              ...options.entries.map(
+                (entry) => ListTile(
+                  dense: true,
+                  leading: Icon(
+                    entry.key == current
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked,
+                    size: 18,
+                    color: entry.key == current
+                        ? AppColors.accent
+                        : Colors.white38,
+                  ),
+                  title: Text(
+                    entry.value,
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _controller.setDisappearMode(entry.key);
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -372,6 +493,62 @@ class _ChatWindowPageState extends State<ChatWindowPage> {
       await _controller.loadMore();
       await Future<void>.delayed(const Duration(milliseconds: 80));
     }
+  }
+
+  /// Who reacted with what — opened by tapping the reaction chip.
+  void _showReactions(Message message) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.menu,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Reactions',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              ...message.reactions.map(
+                (reaction) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      Text(
+                        reaction.emoji,
+                        style: const TextStyle(fontSize: 16),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _reactionName(reaction),
+                          style: const TextStyle(fontSize: 12.5),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// "You" for own reactions, otherwise the reactor's name.
+  String _reactionName(MessageReaction reaction) {
+    if (reaction.userId == _controller.myId) return 'You';
+    final username = reaction.username?.trim() ?? '';
+    if (username.isNotEmpty) return username;
+    final other = _controller.otherUser;
+    return other.username.isNotEmpty ? other.username : 'Someone';
   }
 
   void _showMessageActions(Message message) {
@@ -520,6 +697,50 @@ class _ConnectionBanner extends StatelessWidget {
                 'Reconnecting… messages you send will go out automatically',
                 style: TextStyle(
                   fontSize: 10.5,
+                  color: AppColors.accent.withValues(alpha: 0.95),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    });
+  }
+}
+
+/// Thin strip that reminds both sides that messages are disappearing.
+class _DisappearBanner extends StatelessWidget {
+  const _DisappearBanner({required this.controller});
+
+  final ChatWindowController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final mode = controller.disappearMode.value;
+      if (mode == 'off' || mode.isEmpty) return const SizedBox.shrink();
+
+      final label = switch (mode) {
+        '5h' => '5 hours',
+        '12h' => '12 hours',
+        '24h' => '24 hours',
+        'after_read' => 'after reading',
+        _ => mode,
+      };
+
+      return Container(
+        width: double.infinity,
+        color: AppColors.accent.withValues(alpha: 0.08),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        child: Row(
+          children: [
+            const Icon(Icons.timer_outlined, size: 12, color: AppColors.accent),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Disappearing messages: $label',
+                style: TextStyle(
+                  fontSize: 10,
                   color: AppColors.accent.withValues(alpha: 0.95),
                 ),
               ),
@@ -704,6 +925,8 @@ class MessageBubble extends StatelessWidget {
     this.onRetry,
     this.onReply,
     this.onTapReply,
+    this.onTapReactions,
+    this.myUserId = 0,
     this.highlighted = false,
   });
 
@@ -721,6 +944,12 @@ class MessageBubble extends StatelessWidget {
 
   /// Jumps to the message quoted by this bubble's reply preview.
   final VoidCallback? onTapReply;
+
+  /// Opens the list of people who reacted to this bubble.
+  final VoidCallback? onTapReactions;
+
+  /// Logged-in user id, used to label own reactions as "You".
+  final int myUserId;
 
   /// Briefly highlighted after jumping here from a reply.
   final bool highlighted;
@@ -904,23 +1133,53 @@ class MessageBubble extends StatelessWidget {
                   if (message.reactions.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.card,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.border(0.1)),
-                        ),
-                        child: Text(
-                          message.reactions
-                              .map((reaction) => reaction.emoji)
-                              .toSet()
-                              .join(' '),
-                          style: const TextStyle(fontSize: 11),
-                        ),
+                      child: Column(
+                        crossAxisAlignment: mine
+                            ? CrossAxisAlignment.end
+                            : CrossAxisAlignment.start,
+                        children: [
+                          GestureDetector(
+                            onTap: onTapReactions,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.card,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: AppColors.border(0.1),
+                                ),
+                              ),
+                              child: Text(
+                                message.reactions
+                                    .map((reaction) => reaction.emoji)
+                                    .toSet()
+                                    .join(' '),
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 1),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                            child: Text(
+                              message.reactions
+                                  .map(
+                                    (reaction) =>
+                                        '${reaction.userId == myUserId ? 'You' : (reaction.username ?? otherName)} reacted ${reaction.emoji}',
+                                  )
+                                  .join(', '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 8.5,
+                                color: Colors.white.withValues(alpha: 0.45),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                 ],

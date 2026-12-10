@@ -5,6 +5,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/app_date.dart';
 import '../../core/utils/di.dart';
 import '../../data/repositories/notification_repository.dart';
+import '../../routes/app_routes.dart';
 import '../auth/auth_controller.dart';
 import 'settings_controller.dart';
 
@@ -35,6 +36,7 @@ class SettingsPage extends StatelessWidget {
       ),
       body: Obx(() {
         final session = controller.session;
+        final flags = controller.flags;
 
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
@@ -64,6 +66,11 @@ class SettingsPage extends StatelessWidget {
                   label: 'Date of birth',
                   value: AppDate.longDate(session?.dob),
                 ),
+                _ActionRow(
+                  label: 'Edit profile',
+                  icon: Icons.edit_outlined,
+                  onTap: () => Get.toNamed(AppRoutes.editProfile),
+                ),
               ],
             ),
             const SizedBox(height: 12),
@@ -75,171 +82,118 @@ class SettingsPage extends StatelessWidget {
               children: [
                 Obx(
                   () => _ToggleRow(
+                    label: 'Private profile',
+                    description:
+                        'Only friends can see your posts and details. Others must send a friend request.',
+                    value: flags.isPrivate,
+                    onChanged: (value) => controller.updatePrivacy(
+                      flags.copyWith(isPrivate: value),
+                    ),
+                  ),
+                ),
+                Obx(
+                  () => _ToggleRow(
                     label: 'Profile view notifications',
                     description: 'Notify me when someone views my profile',
                     value: controller.profileViewNotify.value,
-                    onChanged: (_) => _confirm(
-                      context,
-                      title: 'Profile view notifications',
-                      description:
-                          'You will be notified whenever someone opens your profile.',
-                      onConfirm: controller.toggleProfileViewNotify,
-                    ),
+                    onChanged: (_) => controller.toggleProfileViewNotify(),
                   ),
                 ),
                 Obx(
                   () => _ToggleRow(
                     label: 'Show online status',
-                    value: controller.showOnlineStatus.value,
-                    onChanged: (_) => _confirm(
-                      context,
-                      title: 'Online status',
-                      description:
-                          'Your online dot will be shown to other people.',
-                      onConfirm: () {
-                        controller.showOnlineStatus.value =
-                            !controller.showOnlineStatus.value;
-                      },
-                    ),
+                    description: 'Let others see when you were last online',
+                    value: controller.lastSeenVisible.value,
+                    onChanged: (_) => controller.toggleLastSeen(),
                   ),
                 ),
                 Obx(
                   () => _ToggleRow(
                     label: 'Show email on profile',
-                    value: controller.showEmail.value,
-                    onChanged: (_) => _confirm(
-                      context,
-                      title: 'Show email',
-                      description: 'Display your email on your profile card.',
-                      onConfirm: () {
-                        controller.showEmail.value = !controller.showEmail.value;
-                      },
+                    value: !flags.hideEmail,
+                    onChanged: (value) => controller.updatePrivacy(
+                      flags.copyWith(hideEmail: !value),
                     ),
                   ),
                 ),
                 Obx(
                   () => _ToggleRow(
-                    label: 'Profile visible in explore',
-                    value: controller.profileVisibility.value,
-                    onChanged: (_) => _confirm(
-                      context,
-                      title: 'Profile visibility',
-                      description:
-                          'When disabled your card is hidden from Explore.',
-                      onConfirm: () {
-                        controller.profileVisibility.value =
-                            !controller.profileVisibility.value;
-                      },
+                    label: 'Show profile photo',
+                    value: !flags.hideDp,
+                    onChanged: (value) => controller.updatePrivacy(
+                      flags.copyWith(hideDp: !value),
                     ),
                   ),
                 ),
                 Obx(
                   () => _ToggleRow(
-                    label: 'Hide distance',
-                    value: controller.hideDistance.value,
-                    onChanged: (_) => _confirm(
-                      context,
-                      title: 'Hide distance',
-                      description:
-                          'People will not see how far away you are.',
-                      onConfirm: () {
-                        controller.hideDistance.value =
-                            !controller.hideDistance.value;
-                      },
+                    label: 'Show my posts on my profile',
+                    value: !flags.hidePosts,
+                    onChanged: (value) => controller.updatePrivacy(
+                      flags.copyWith(hidePosts: !value),
                     ),
                   ),
                 ),
                 Obx(
                   () => _ToggleRow(
-                    label: 'Location access',
-                    value: controller.locationAccess.value,
-                    onChanged: (_) => _confirm(
-                      context,
-                      title: 'Location access',
-                      description:
-                          'Allow the app to use your location to show nearby people.',
-                      onConfirm: () {
-                        controller.locationAccess.value =
-                            !controller.locationAccess.value;
-                      },
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            _Section(
-              title: 'Chats',
-              icon: Icons.chat_bubble_outline,
-              description: 'Messages and requests',
-              children: [
-                Obx(
-                  () => _ToggleRow(
-                    label: 'Allow messages',
-                    value: controller.allowMessages.value,
-                    onChanged: (_) => _confirm(
-                      context,
-                      title: 'Allow messages',
-                      description: 'Other people can send you direct messages.',
-                      onConfirm: () {
-                        controller.allowMessages.value =
-                            !controller.allowMessages.value;
-                      },
+                    label: 'Show my posts in the feed',
+                    value: !flags.hidePostsFromFeed,
+                    onChanged: (value) => controller.updatePrivacy(
+                      flags.copyWith(hidePostsFromFeed: !value),
                     ),
                   ),
                 ),
                 Obx(
                   () => _ToggleRow(
-                    label: 'Message requests',
-                    value: controller.messageRequests.value,
-                    onChanged: (_) => _confirm(
-                      context,
-                      title: 'Message requests',
-                      description:
-                          'People you have not matched with must send a request first.',
-                      onConfirm: () {
-                        controller.messageRequests.value =
-                            !controller.messageRequests.value;
-                      },
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            _Section(
-              title: 'Notifications',
-              icon: Icons.notifications_none,
-              description: 'Alerts you receive',
-              children: [
-                Obx(
-                  () => _ToggleRow(
-                    label: 'Push notifications',
-                    value: controller.notifications.value,
-                    onChanged: (_) => _confirm(
-                      context,
-                      title: 'Push notifications',
-                      description: 'Receive alerts on this device.',
-                      onConfirm: () {
-                        controller.notifications.value =
-                            !controller.notifications.value;
-                      },
+                    label: 'Show me in explore',
+                    value: !flags.hideFromExplore,
+                    onChanged: (value) => controller.updatePrivacy(
+                      flags.copyWith(hideFromExplore: !value),
                     ),
                   ),
                 ),
                 Obx(
                   () => _ToggleRow(
-                    label: 'Like notifications',
-                    value: controller.likeNotifications.value,
-                    onChanged: (_) => _confirm(
-                      context,
-                      title: 'Like notifications',
-                      description:
-                          'Get notified when someone likes your post or DP.',
-                      onConfirm: () {
-                        controller.likeNotifications.value =
-                            !controller.likeNotifications.value;
-                      },
+                    label: 'Show distance',
+                    value: !flags.hideDistance,
+                    onChanged: (value) => controller.updatePrivacy(
+                      flags.copyWith(hideDistance: !value),
+                    ),
+                  ),
+                ),
+                Obx(
+                  () => _ToggleRow(
+                    label: 'Show age',
+                    value: !flags.hideAge,
+                    onChanged: (value) => controller.updatePrivacy(
+                      flags.copyWith(hideAge: !value),
+                    ),
+                  ),
+                ),
+                Obx(
+                  () => _ToggleRow(
+                    label: 'Show gender',
+                    value: !flags.hideGender,
+                    onChanged: (value) => controller.updatePrivacy(
+                      flags.copyWith(hideGender: !value),
+                    ),
+                  ),
+                ),
+                Obx(
+                  () => _ToggleRow(
+                    label: 'Show address',
+                    value: !flags.hideAddress,
+                    onChanged: (value) => controller.updatePrivacy(
+                      flags.copyWith(hideAddress: !value),
+                    ),
+                  ),
+                ),
+                Obx(
+                  () => _ToggleRow(
+                    label: 'Show who liked my profile photo',
+                    value: !flags.hideDpLikes,
+                    onChanged: (value) => controller.updatePrivacy(
+                      flags.copyWith(hideDpLikes: !value),
                     ),
                   ),
                 ),
@@ -451,6 +405,48 @@ class _InfoRow extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ActionRow extends StatelessWidget {
+  const _ActionRow({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Row(
+          children: [
+            Icon(icon, size: 16, color: AppColors.accent),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Icon(
+              Icons.chevron_right,
+              size: 18,
+              color: Colors.white.withValues(alpha: 0.35),
+            ),
+          ],
+        ),
       ),
     );
   }

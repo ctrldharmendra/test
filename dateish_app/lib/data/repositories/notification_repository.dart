@@ -66,6 +66,36 @@ class SettingsRepository {
     final data = await _api.patch('/api/settings/is_profile_view_notify');
     return asBool(data['success']);
   }
+
+  /// GET /api/settings/privacy — private profile + per-field hide flags.
+  Future<PrivacySettings> privacy() async {
+    final data = await _api.get('/api/settings/privacy');
+    return PrivacySettings.fromJson(data);
+  }
+
+  /// PUT /api/settings/privacy — saves the whole privacy block at once.
+  Future<PrivacySettings> savePrivacy(PrivacySettings settings) async {
+    final data = await _api.put(
+      '/api/settings/privacy',
+      body: settings.toJson(),
+    );
+    return PrivacySettings.fromJson(data);
+  }
+
+  /// GET /api/settings/is_last_seen_visible
+  Future<bool> lastSeenVisible() async {
+    final data = await _api.get('/api/settings/is_last_seen_visible');
+    return asBool(data['isLastSeenVisible']);
+  }
+
+  /// PATCH /api/settings/is_last_seen_visible
+  Future<bool> setLastSeenVisible(bool visible) async {
+    final data = await _api.patch(
+      '/api/settings/is_last_seen_visible',
+      body: {'isLastSeenVisible': visible},
+    );
+    return asBool(data['isLastSeenVisible']);
+  }
 }
 
 /// Location helpers backed by LocationIQ through the backend.

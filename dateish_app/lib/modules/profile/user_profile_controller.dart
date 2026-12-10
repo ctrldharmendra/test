@@ -1,11 +1,17 @@
+import 'dart:async';
+
 import 'package:get/get.dart';
 
 import '../../core/network/api_exception.dart';
+import '../../core/realtime/socket_service.dart';
 import '../../core/utils/app_toast.dart';
+import '../../data/models/friend_models.dart';
+import '../../data/models/json_utils.dart';
 import '../../data/models/post_models.dart';
 import '../../data/models/user_models.dart';
 import '../../data/repositories/chat_repository.dart';
 import '../../data/repositories/discover_repository.dart';
+import '../../data/repositories/friend_repository.dart';
 import '../../routes/app_routes.dart';
 
 /// Someone else's profile (/user/[u] on the web).
@@ -13,14 +19,20 @@ class UserProfileController extends GetxController {
   UserProfileController(
     this._repo,
     this._chats,
+    this._friends,
+    this._socket,
     this.username,
     this.source,
+    this.myId,
   );
 
   final DiscoverRepository _repo;
   final ChatRepository _chats;
+  final FriendRepository _friends;
+  final SocketService _socket;
   final String username;
   final String source;
+  final int myId;
 
   final Rxn<ProfileUser> profile = Rxn<ProfileUser>();
   final RxList<Post> posts = <Post>[].obs;
@@ -31,11 +43,41 @@ class UserProfileController extends GetxController {
   final RxBool loadingMore = false.obs;
   final RxString error = ''.obs;
   final RxBool openingChat = false.obs;
+  final RxBool friendBusy = false.obs;
+  final RxBool postsHidden = false.obs;
+  final Rx<FriendshipState> friendship = const FriendshipState().obs;
+
+  StreamSubscription<Map<String, dynamic>>? _respondedSub;
 
   @override
   void onInit() {
     super.onInit();
+
+    // Accepted/removed elsewhere (notifications tab, other device) keeps this
+    // page in sync without a manual refresh.
+    _respondedSub = _socket.on('friend:responded').listen((event) {
+      final current = friendship.value;
+      if (current.friendshipId == null) return;
+      if (asInt(event['friendshipId']) != current.friendshipId) return;
+      if (asInt(event['respondedBy']) == myId) return;
+
+      friendship.value = FriendshipState(
+        status: asString(event['status'], current.status),
+        friendshipId: current.friendshipId,
+        isRequester: true,
+        reRequestAfter: asStringOrNull(event['reRequestAfter']),
+        canReRequest: false,
+      );
+      if (asString(event['status']) == 'accepted') refresh();
+    });
+
     refresh();
+  }
+
+  @override
+  void onClose() {
+    _respondedSub?.cancel();
+    super.onClose();
   }
 
   @override
@@ -49,6 +91,8 @@ class UserProfileController extends GetxController {
       count.value = payload.count;
       page.value = payload.page;
       hasMore.value = payload.posts.length < payload.count;
+      friendship.value = payload.friendship;
+      postsHidden.value = payload.postsHidden;
     } on ApiException catch (exception) {
       error.value = exception.message;
     } catch (_) {
@@ -103,9 +147,102 @@ class UserProfileController extends GetxController {
     }
   }
 
+  // -------------------------------------------------------------- friendship
+
+  Future<void> sendFriendRequest() async {
+    final user = profile.value;
+    if (user == null || friendBusy.value) return;
+
+    friendBusy.value = true;
+    try {
+      final next = await _friends.request(user.id);
+      friendship.value = FriendshipState(
+        status: next.status,
+        friendshipId: next.friendshipId ?? friendship.value.friendshipId,
+        isRequester: true,
+        reRequestAfter: next.reRequestAfter,
+        canReRequest: next.canReRequest,
+      );
+      AppToast.success('Friend request sent');
+    } on ApiException catch (exception) {
+      AppToast.error(exception.message);
+    } catch (_) {
+      AppToast.error('Failed to send friend request');
+    } finally {
+      friendBusy.value = false;
+    }
+  }
+
+  Future<void> cancelFriendRequest() async {
+    final id = friendship.value.friendshipId;
+    if (id == null || friendBusy.value) return;
+
+    friendBusy.value = true;
+    try {
+      await _friends.remove(id);
+      friendship.value = const FriendshipState();
+      AppToast.success('Friend request cancelled');
+    } on ApiException catch (exception) {
+      AppToast.error(exception.message);
+    } catch (_) {
+      AppToast.error('Failed to cancel request');
+    } finally {
+      friendBusy.value = false;
+    }
+  }
+
+  Future<void> respondFriendRequest({
+    required String action,
+    int cooldownDays = 7,
+  }) async {
+    final id = friendship.value.friendshipId;
+    if (id == null || friendBusy.value) return;
+
+    friendBusy.value = true;
+    try {
+      final next = await _friends.respond(
+        friendshipId: id,
+        action: action,
+        cooldownDays: cooldownDays,
+      );
+      friendship.value = FriendshipState(
+        status: next.status,
+        friendshipId: id,
+        // Only the addressee can respond.
+        isRequester: false,
+        reRequestAfter: next.reRequestAfter,
+        canReRequest: next.canReRequest,
+        cooldownDays: next.cooldownDays,
+      );
+
+      if (action == 'accept') {
+        await refresh();
+        AppToast.success('Friend request accepted');
+      } else {
+        AppToast.success(
+          'Request rejected. They can ask again in $cooldownDays day${cooldownDays == 1 ? '' : 's'}',
+        );
+      }
+    } on ApiException catch (exception) {
+      AppToast.error(exception.message);
+    } catch (_) {
+      AppToast.error('Failed to respond');
+    } finally {
+      friendBusy.value = false;
+    }
+  }
+
   Future<void> messageUser() async {
     final user = profile.value;
     if (user == null || openingChat.value) return;
+
+    if (user.isPrivate && !friendship.value.isAccepted) {
+      AppToast.info(
+        title: 'Private profile',
+        message: 'Send a friend request to message ${user.username}.',
+      );
+      return;
+    }
 
     openingChat.value = true;
     try {

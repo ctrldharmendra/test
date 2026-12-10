@@ -8,6 +8,7 @@ import '../modules/home/home_shell.dart';
 import '../modules/notifications/notifications_page.dart';
 import '../modules/post/create_post_page.dart';
 import '../modules/post/post_detail_page.dart';
+import '../modules/profile/edit_profile_page.dart';
 import '../modules/profile/profile_page.dart';
 import '../modules/profile/user_profile_page.dart';
 import '../modules/search/search_page.dart';
@@ -58,5 +59,9 @@ class AppPages {
       page: () => const UserProfilePage(),
     ),
     GetPage(name: AppRoutes.settings, page: () => const SettingsPage()),
+    GetPage(
+      name: AppRoutes.editProfile,
+      page: () => const EditProfilePage(),
+    ),
   ];
 }

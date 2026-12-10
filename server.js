@@ -642,6 +642,10 @@ socket.on("message:react", async ({ messageId, emoji }) => {
       userId: currentUserId,
       emoji: action === "removed" ? null : emoji,
       action,
+      // Lets clients label the reaction with who reacted instead of an emoji
+      // floating on its own.
+      username: reactor?.username || "",
+      fullname: reactor?.fullname || "",
     };
 
     const listPayload = {

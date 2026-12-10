@@ -23,6 +23,11 @@ class ChatsController extends GetxController {
   final RxBool loading = true.obs;
   final RxString error = ''.obs;
 
+  /// Server-side pagination: 20 threads per page, more on demand.
+  final RxInt page = 1.obs;
+  final RxBool hasMore = false.obs;
+  final RxBool loadingMore = false.obs;
+
   /// Local filter of the list (full name or @username), like the web's
   /// conversation search box.
   final RxString query = ''.obs;
@@ -69,14 +74,41 @@ class ChatsController extends GetxController {
     if (!silent) loading.value = true;
     error.value = '';
     try {
-      final list = await _repo.conversations();
-      conversations.assignAll(_sorted(list));
+      final result = await _repo.conversations(page: 1);
+      conversations.assignAll(_sorted(result.conversations));
+      page.value = result.page;
+      hasMore.value = result.hasMore;
     } on ApiException catch (exception) {
       error.value = exception.message;
     } catch (_) {
       error.value = 'Failed to load chats';
     } finally {
       loading.value = false;
+    }
+  }
+
+  /// Next page of threads, appended in the same order the server returned.
+  Future<void> loadMore() async {
+    if (loading.value || loadingMore.value || !hasMore.value) return;
+
+    loadingMore.value = true;
+    try {
+      final next = page.value + 1;
+      final result = await _repo.conversations(page: next);
+      final existing = conversations.map((c) => c.conversationId).toSet();
+      final merged = [
+        ...conversations,
+        ...result.conversations.where(
+          (conversation) => !existing.contains(conversation.conversationId),
+        ),
+      ];
+      conversations.assignAll(_sorted(merged));
+      page.value = result.page;
+      hasMore.value = result.hasMore;
+    } catch (_) {
+      // The next scroll retries.
+    } finally {
+      loadingMore.value = false;
     }
   }
 

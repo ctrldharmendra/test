@@ -87,12 +87,36 @@ class ApiClient {
   }) =>
       _request(() => _dio.patch(path, data: body));
 
+  Future<Map<String, dynamic>> put(
+    String path, {
+    Object? body,
+  }) =>
+      _request(() => _dio.put(path, data: body));
+
+  Future<Map<String, dynamic>> delete(
+    String path, {
+    Object? body,
+  }) =>
+      _request(() => _dio.delete(path, data: body));
+
   Future<Map<String, dynamic>> postMultipart(
     String path,
     FormData formData,
   ) =>
       _request(
         () => _dio.post(
+          path,
+          data: formData,
+          options: Options(contentType: 'multipart/form-data'),
+        ),
+      );
+
+  Future<Map<String, dynamic>> patchMultipart(
+    String path,
+    FormData formData,
+  ) =>
+      _request(
+        () => _dio.patch(
           path,
           data: formData,
           options: Options(contentType: 'multipart/form-data'),
@@ -176,8 +200,9 @@ class ApiClient {
   }
 
   Future<Map<String, dynamic>> _request(
-    Future<Response<dynamic>> Function() send,
-  ) async {
+    Future<Response<dynamic>> Function() send, {
+    bool mayRefresh = true,
+  }) async {
     late final Response<dynamic> response;
     try {
       response = await send();
@@ -197,6 +222,16 @@ class ApiClient {
 
     if (!ok) {
       final message = (body['message'] ?? body['error'] ?? '').toString();
+      if (kDebugMode) {
+        debugPrint(
+          '[api] ${response.requestOptions.method} ${response.requestOptions.path} -> $status',
+        );
+      }
+      // The access token is short-lived (the session itself lasts 30 days), so
+      // an expired token is renewed silently and the request is replayed once.
+      if (status == 401 && mayRefresh && await _refreshSession()) {
+        return _request(send, mayRefresh: false);
+      }
       if (status == 401) await _handleUnauthorized();
       throw ApiException(
         message.isNotEmpty ? message : 'Request failed ($status)',
@@ -207,6 +242,50 @@ class ApiClient {
     // Some legacy endpoints return a bare list (e.g. location search) — those
     // callers use [getList] instead.
     return body;
+  }
+
+  /// Shared in-flight refresh so parallel 401s trigger a single rotation.
+  Future<bool>? _refreshing;
+
+  Future<bool> _refreshSession() {
+    final pending = _refreshing;
+    if (pending != null) return pending;
+
+    final future = _performRefresh();
+    _refreshing = future;
+    return future.whenComplete(() => _refreshing = null);
+  }
+
+  /// POST /api/auth/refresh — rotates the access + refresh cookies. Returns
+  /// false when the refresh token is gone or expired (i.e. after 30 days).
+  Future<bool> _performRefresh() async {
+    final cookies = SessionStore.cookieHeader;
+    if (!cookies.contains('refreshToken')) return false;
+
+    try {
+      final refreshClient = Dio(
+        BaseOptions(
+          baseUrl: AppConfig.baseUrl,
+          validateStatus: (_) => true,
+          connectTimeout: const Duration(seconds: 15),
+          receiveTimeout: const Duration(seconds: 20),
+          headers: {'Accept': 'application/json', 'Cookie': cookies},
+        ),
+      );
+
+      final response = await refreshClient.post('/api/auth/refresh');
+      await SessionStore.captureCookies(
+        response.headers.map['set-cookie'],
+      );
+
+      final status = response.statusCode ?? 0;
+      if (kDebugMode) {
+        debugPrint('[api] POST /api/auth/refresh -> $status');
+      }
+      return status >= 200 && status < 300;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Expired/missing session: drop the cookies and send the user to login, the
@@ -231,6 +310,7 @@ class ApiClient {
   Future<List<Map<String, dynamic>>> getList(
     String path, {
     Map<String, dynamic>? query,
+    bool mayRefresh = true,
   }) async {
     late final Response<dynamic> response;
     try {
@@ -249,6 +329,9 @@ class ApiClient {
           .toList();
     }
 
+    if (status == 401 && mayRefresh && await _refreshSession()) {
+      return getList(path, query: query, mayRefresh: false);
+    }
     if (status == 401) await _handleUnauthorized();
     final body = data is Map ? Map<String, dynamic>.from(data) : null;
     throw ApiException(

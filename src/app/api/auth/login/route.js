@@ -23,6 +23,12 @@ const createAccessToken = (user) => {
     return accessToken;
 }
 
+// Sessions must stay signed in for 30 days, so the refresh token (and its
+// cookie) always lives that long; the short-lived access token is renewed
+// silently through POST /api/auth/refresh.
+const REFRESH_TOKEN_EXPIRATION = "30d";
+const REFRESH_TOKEN_MAX_AGE = 30 * 24 * 60 * 60;
+
 // CREATE REFRESH TOKEN FUNCTION
 const createRefreshToken = (user) => {
     const refreshToken = jwt.sign(
@@ -35,7 +41,7 @@ const createRefreshToken = (user) => {
             dob: user?.[0]?.dob,
         },
         process.env.REFRESH_TOKEN_SECRET, {
-        expiresIn: process.env.REFRESH_TOKEN_EXPIRATION
+        expiresIn: REFRESH_TOKEN_EXPIRATION
     });
     return refreshToken;
 }
@@ -82,7 +88,7 @@ export async function POST(request) {
                 httpOnly: true,
                 secure: process.env.NODE_ENV === 'production',
                 sameSite: process.env.NODE_ENV == 'production' ? 'none' : 'lax',
-                maxAge: ms(process.env.REFRESH_TOKEN_EXPIRATION)
+                maxAge: REFRESH_TOKEN_MAX_AGE
             });
             response.cookies.set('accessToken', accessToken, {
                 httpOnly: true,
