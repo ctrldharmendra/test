@@ -12,6 +12,7 @@ import {
   FaXmark,
   FaRegHeart,
   FaQuestion,
+  FaNewspaper,
 } from "react-icons/fa6";
 import ProfileFilters from "./component/filter/ProfileFilter";
 import { useDispatch, useSelector } from "react-redux";
@@ -206,12 +207,22 @@ if(loading){
             </p>
           </div>
 
-          <button
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 backdrop-blur-md transition active:scale-90"
-            aria-label="Close"
-          >
-            <FaXmark className="text-lg" />
-          </button>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/news"
+              aria-label="News"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white backdrop-blur-md transition active:scale-90"
+            >
+              <FaNewspaper className="text-base" />
+            </Link>
+
+            <button
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 backdrop-blur-md transition active:scale-90"
+              aria-label="Close"
+            >
+              <FaXmark className="text-lg" />
+            </button>
+          </div>
         </header>
 
 

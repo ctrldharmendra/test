@@ -5,6 +5,7 @@
 // Load .env.local first (if present), then .env without overriding it.
 require("dotenv").config({ path: ".env.local" });
 require("dotenv").config();
+const { uploadBase64OrUriToCloudinary } = require("./src/lib/cloudinaryUpload");
 
 const crypto = require("crypto");
 const path = require("path");
@@ -109,6 +110,243 @@ const server = createServer((req, res) => {
 
 
     // MESSAGE: SEND
+    // socket.on("message:send", async ({ conversationId, type, content, imageUrl, replyToMessageId, tempId, clientMessageId }) => {
+    //   try {
+    //     if (!currentUserId) return;
+
+    //     const convId = Number(conversationId);
+    //     const isText = type === "text";
+    //     const isImage = type === "image";
+
+    //     if (!Number.isInteger(convId) || (!isText && !isImage) ||
+    //         (isText && !String(content || "").trim()) || (isImage && !imageUrl)) {
+    //       socket.emit("message:error", { tempId, message: "Invalid message" });
+    //       return;
+    //     }
+
+    //     const db = await getDb();
+
+    //     // Participants + conversation mode in one lookup.
+    //     const [rows] = await db.execute(
+    //       `SELECT cp.user_id, c.disappear_mode
+    //          FROM conversation_participants cp
+    //          INNER JOIN conversations c ON c.id = cp.conversation_id
+    //         WHERE cp.conversation_id = ?`,
+    //       [convId]
+    //     );
+
+    //     if (!rows.some((p) => Number(p.user_id) === currentUserId)) {
+    //       socket.emit("message:error", { tempId, message: "Not allowed" });
+    //       return;
+    //     }
+
+    //     const recipientId = rows.find(
+    //       (p) => Number(p.user_id) !== currentUserId
+    //     )?.user_id;
+
+    //     if (!recipientId) {
+    //       socket.emit("message:error", { tempId, message: "Not allowed" });
+    //       return;
+    //     }
+
+    //     const mode = rows[0]?.disappear_mode || "off";
+
+    //     // Friend gate: private users can only be messaged by accepted friends
+    //     // (or by someone they already messaged first in this conversation).
+    //     const { canMessage } = await import("./src/lib/privacy.js");
+    //     const gate = await canMessage(currentUserId, recipientId, convId);
+    //     if (!gate.allowed) {
+    //       socket.emit("message:error", {
+    //         tempId,
+    //         message: gate.message,
+    //         code: gate.code || null,
+    //       });
+    //       return;
+    //     }
+
+    //     // Sender details ride along so a backgrounded mobile client can show a
+    //     // meaningful system notification (and open the right chat on tap).
+    //     const [senderRows] = await db.execute(
+    //       `SELECT fullname, username, dp FROM users WHERE id = ?`,
+    //       [currentUserId]
+    //     );
+    //     const sender = senderRows[0] || {};
+
+    //     // ---------------- no_store mode ----------------
+    //     if (mode === "no_store") {
+    //       if (isImage) {
+    //         socket.emit("message:error", {
+    //           tempId,
+    //           message: "Images cannot be sent when messages are not saved",
+    //         });
+    //         return;
+    //       }
+
+    //       const text = String(content || "").slice(0, 4000);
+    //       const cmid =
+    //         clientMessageId && String(clientMessageId).trim()
+    //           ? String(clientMessageId).trim()
+    //           : crypto.randomUUID();
+
+    //       await db.execute(
+    //         `INSERT INTO ephemeral_pending_messages
+    //            (client_message_id, conversation_id, sender_id, recipient_id,
+    //             message_type, content, image_url, expires_at)
+    //          VALUES (?, ?, ?, ?, 'text', ?, NULL, DATE_ADD(NOW(), INTERVAL 7 DAY))
+    //          ON DUPLICATE KEY UPDATE
+    //            content = VALUES(content),
+    //            image_url = VALUES(image_url)`,
+    //         [cmid, convId, currentUserId, recipientId, text]
+    //       );
+
+    //       await db.execute(
+    //         `UPDATE conversations
+    //             SET last_message_at = NOW(),
+    //                 last_reaction_message_id = NULL,
+    //                 last_reaction_user_id = NULL,
+    //                 last_reaction_emoji = NULL,
+    //                 last_reaction_at = NULL
+    //           WHERE id = ?`,
+    //         [convId]
+    //       );
+
+    //       const ephemeralPayload = {
+    //         id: cmid,
+    //         clientMessageId: cmid,
+    //         conversationId: convId,
+    //         senderId: currentUserId,
+    //         type: "text",
+    //         content: text,
+    //         imageUrl: null,
+    //         replyTo: null,
+    //         isEdited: false,
+    //         isDeleted: false,
+    //         reactions: [],
+    //         status: "sent",
+    //         deliveredAt: null,
+    //         createdAt: new Date().toISOString(),
+    //         tempId: tempId || null,
+    //         ephemeral: true,
+    //         expiresInSeconds: null,
+    //         senderName: sender.fullname || sender.username || "Someone",
+    //         senderUsername: sender.username || "",
+    //         senderImage: sender.dp || "",
+    //       };
+
+    //       io.to(`user:${currentUserId}`).emit("message:new", ephemeralPayload);
+    //       io.to(`user:${recipientId}`).emit("message:new", ephemeralPayload);
+    //       return;
+    //     }
+
+    //     // ---------------- timed / off modes ----------------
+    //     const hours =
+    //       mode === "5h" ? 5 : mode === "12h" ? 12 : mode === "24h" ? 24 : null;
+
+    //     const insertParams = [
+    //       convId,
+    //       currentUserId,
+    //       type,
+    //       content || null,
+    //       imageUrl || null,
+    //       replyToMessageId || null,
+    //     ];
+
+    //     const [result] = await db.execute(
+    //       `INSERT INTO messages
+    //          (conversation_id, sender_id, message_type, content, image_url,
+    //           reply_to_message_id, expires_at)
+    //        VALUES (?, ?, ?, ?, ?, ?, ${
+    //          hours ? "DATE_ADD(NOW(), INTERVAL ? HOUR)" : "NULL"
+    //        })`,
+    //       hours ? [...insertParams, hours] : insertParams
+    //     );
+
+    //     await db.execute(
+    //       `UPDATE conversations
+    //           SET last_message_at = NOW(),
+    //               last_reaction_message_id = NULL,
+    //               last_reaction_user_id = NULL,
+    //               last_reaction_emoji = NULL,
+    //               last_reaction_at = NULL
+    //         WHERE id = ?`,
+    //       [convId]
+    //     );
+
+    //     let replyPreview = null;
+    //     if (replyToMessageId) {
+    //       const [replyRows] = await db.execute(
+    //         `SELECT id, sender_id, message_type, content, image_url, is_deleted,
+    //                 (expires_at IS NULL OR expires_at > NOW()) AS not_expired
+    //            FROM messages
+    //           WHERE id = ? AND conversation_id = ?
+    //           LIMIT 1`,
+    //         [replyToMessageId, convId]
+    //       );
+    //       if (replyRows.length > 0) {
+    //         const r = replyRows[0];
+    //         const expired = !Number(r.not_expired);
+    //         replyPreview = {
+    //           id: r.id,
+    //           senderId: r.sender_id,
+    //           type: expired ? null : r.message_type,
+    //           content: expired || r.is_deleted ? null : r.content,
+    //           imageUrl: expired || r.is_deleted ? null : r.image_url,
+    //           isDeleted: Boolean(r.is_deleted),
+    //           isExpired: expired,
+    //         };
+    //       }
+    //     }
+
+    //     const messagePayload = {
+    //       id: result.insertId,
+    //       conversationId: convId,
+    //       senderId: currentUserId,
+    //       type,
+    //       content: content || null,
+    //       imageUrl: imageUrl || null,
+    //       replyTo: replyPreview,
+    //       isEdited: false,
+    //       isDeleted: false,
+    //       reactions: [],
+    //       status: "sent",
+    //       deliveredAt: null,
+    //       createdAt: new Date().toISOString(),
+    //       tempId: tempId || null,
+    //       ephemeral: false,
+    //       expiresInSeconds: hours ? hours * 60 * 60 : null,
+    //       senderName: sender.fullname || sender.username || "Someone",
+    //       senderUsername: sender.username || "",
+    //       senderImage: sender.dp || "",
+    //     };
+
+    //     // 1) Sender first (all tabs) so the optimistic message adopts the real id.
+    //     io.to(`user:${currentUserId}`).emit("message:new", messagePayload);
+
+    //     // 2) Then the receiver.
+    //     io.to(`user:${recipientId}`).emit("message:new", messagePayload);
+
+    //     const [unreadRows] = await db.execute(
+    //       `
+    //         SELECT COUNT(*) AS count FROM messages m
+    //         INNER JOIN conversation_participants cp
+    //           ON cp.conversation_id = m.conversation_id AND cp.user_id = ?
+    //         WHERE m.sender_id != ?
+    //           AND (m.expires_at IS NULL OR m.expires_at > NOW())
+    //           AND (cp.last_read_message_id IS NULL OR m.id > cp.last_read_message_id)
+    //       `,
+    //       [recipientId, recipientId]
+    //     );
+
+    //     io.to(`user:${recipientId}`).emit("unread:count-updated", {
+    //       totalUnreadCount: Number(unreadRows[0].count),
+    //     });
+    //   } catch (error) {
+    //     console.error("message:send error:", error);
+    //     socket.emit("message:error", { tempId, message: "Failed to send message" });
+    //   }
+    // });
+
+    // MESSAGE: SEND
     socket.on("message:send", async ({ conversationId, type, content, imageUrl, replyToMessageId, tempId, clientMessageId }) => {
       try {
         if (!currentUserId) return;
@@ -150,8 +388,7 @@ const server = createServer((req, res) => {
 
         const mode = rows[0]?.disappear_mode || "off";
 
-        // Friend gate: private users can only be messaged by accepted friends
-        // (or by someone they already messaged first in this conversation).
+        // Friend gate
         const { canMessage } = await import("./src/lib/privacy.js");
         const gate = await canMessage(currentUserId, recipientId, convId);
         if (!gate.allowed) {
@@ -163,8 +400,7 @@ const server = createServer((req, res) => {
           return;
         }
 
-        // Sender details ride along so a backgrounded mobile client can show a
-        // meaningful system notification (and open the right chat on tap).
+        // Sender details
         const [senderRows] = await db.execute(
           `SELECT fullname, username, dp FROM users WHERE id = ?`,
           [currentUserId]
@@ -237,6 +473,36 @@ const server = createServer((req, res) => {
           return;
         }
 
+        // ---------------- Resolve Cloudinary URL if image ----------------
+        let finalImageUrl = null;
+
+        if (isImage) {
+          const isBuffer =
+            Buffer.isBuffer(imageUrl) || imageUrl instanceof Uint8Array;
+          const isString = typeof imageUrl === "string" && imageUrl.trim().length > 0;
+
+          if (isString && imageUrl.trim().startsWith("https://")) {
+            finalImageUrl = imageUrl.trim();
+          } else if (
+            isBuffer ||
+            (isString &&
+              !imageUrl.trim().startsWith("/") &&
+              !imageUrl.trim().startsWith("file://") &&
+              !imageUrl.trim().startsWith("content://"))
+          ) {
+            const uploaded = await uploadBase64OrUriToCloudinary(imageUrl, {
+              folder: "messages",
+            });
+            finalImageUrl = uploaded.url;
+          } else {
+            socket.emit("message:error", {
+              tempId,
+              message: "Invalid image format",
+            });
+            return;
+          }
+        }
+
         // ---------------- timed / off modes ----------------
         const hours =
           mode === "5h" ? 5 : mode === "12h" ? 12 : mode === "24h" ? 24 : null;
@@ -246,7 +512,7 @@ const server = createServer((req, res) => {
           currentUserId,
           type,
           content || null,
-          imageUrl || null,
+          finalImageUrl,
           replyToMessageId || null,
         ];
 
@@ -302,7 +568,7 @@ const server = createServer((req, res) => {
           senderId: currentUserId,
           type,
           content: content || null,
-          imageUrl: imageUrl || null,
+          imageUrl: finalImageUrl,
           replyTo: replyPreview,
           isEdited: false,
           isDeleted: false,
@@ -344,7 +610,6 @@ const server = createServer((req, res) => {
         socket.emit("message:error", { tempId, message: "Failed to send message" });
       }
     });
-
 // MESSAGE : DELIVERED 
       socket.on("message:ack-delivered", async ({ conversationId, messageId }) => {
       try {
