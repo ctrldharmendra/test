@@ -38,6 +38,21 @@ class SessionUser {
     isOnlineStatusVisible: asBool(json['is_online_status_visible']),
     googleId: asStringOrNull(json['google_id']),
   );
+
+  /// Same shape the backend returns, so the cached copy can be parsed back
+  /// with [SessionUser.fromJson] on a cold start.
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'username': username,
+    'fullname': fullName,
+    'email': email,
+    'gender': gender,
+    'dob': dob,
+    'dp': image,
+    'is_profile_view_notify': isProfileViewNotify,
+    'is_online_status_visible': isOnlineStatusVisible,
+    'google_id': googleId,
+  };
 }
 
 /// GET/PUT /api/settings/privacy — mirrors `user_privacy_settings` plus the

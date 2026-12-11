@@ -12,6 +12,7 @@ import '../../core/widgets/app_buttons.dart';
 import '../../core/widgets/skeletons.dart';
 import '../../core/widgets/state_views.dart';
 import '../../core/widgets/wheel_picker.dart';
+import '../news/widgets/news_shortcut_button.dart';
 import '../../data/models/user_models.dart';
 import '../../data/repositories/discover_repository.dart';
 import '../../routes/app_routes.dart';
@@ -385,6 +386,11 @@ class _ExplorePageState extends State<ExplorePage> {
                       ],
                     ),
                   ),
+                  NewsShortcutButton(
+                    background: Colors.white.withValues(alpha: 0.1),
+                    onTap: () => Get.toNamed(AppRoutes.news),
+                  ),
+                  const SizedBox(width: 8),
                   CircleIconButton(
                     icon: Icons.refresh_rounded,
                     iconSize: 17,

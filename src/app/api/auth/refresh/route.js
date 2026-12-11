@@ -3,11 +3,12 @@ import jwt from "jsonwebtoken";
 import ms from "ms";
 import db from "@/lib/db";
 
-// The session is meant to last 30 days. The access token stays short-lived and
-// is silently renewed from the refresh token, which itself is re-issued so an
-// active session keeps sliding forward.
-const REFRESH_TOKEN_EXPIRATION = "30d";
-const REFRESH_TOKEN_MAX_AGE = 30 * 24 * 60 * 60;
+// The session must not expire while the user keeps the app installed. The
+// access token stays short-lived and is silently renewed from the refresh
+// token, which is re-issued on every rotation so an active session keeps
+// sliding forward; only an explicit logout ends it.
+const REFRESH_TOKEN_EXPIRATION = "365d";
+const REFRESH_TOKEN_MAX_AGE = 365 * 24 * 60 * 60;
 
 const tokenPayload = (user) => ({
   userId: user.id,

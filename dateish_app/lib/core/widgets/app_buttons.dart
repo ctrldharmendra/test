@@ -79,8 +79,8 @@ class AppButton extends StatelessWidget {
               color: gradient
                   ? null
                   : filled
-                      ? Colors.white
-                      : Colors.white.withValues(alpha: 0.06),
+                  ? Colors.white
+                  : Colors.white.withValues(alpha: 0.06),
               gradient: gradient ? AppColors.primaryButton : null,
               borderRadius: BorderRadius.circular(16),
               border: filled || gradient
@@ -89,6 +89,45 @@ class AppButton extends StatelessWidget {
             ),
             child: Center(child: content),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Small red count bubble used on icon buttons and nav items.
+///
+/// Renders nothing for counts <= 0 and caps the label at `99+`.
+class CountBadge extends StatelessWidget {
+  const CountBadge({
+    super.key,
+    required this.count,
+    this.borderColor = AppColors.background,
+  });
+
+  final int count;
+  final Color borderColor;
+
+  @override
+  Widget build(BuildContext context) {
+    if (count <= 0) return const SizedBox.shrink();
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      constraints: const BoxConstraints(minWidth: 15),
+      height: 15,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: AppColors.accent,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: borderColor),
+      ),
+      child: Text(
+        count > 99 ? '99+' : '$count',
+        style: const TextStyle(
+          fontSize: 8,
+          fontWeight: FontWeight.w700,
+          color: Colors.white,
         ),
       ),
     );
@@ -106,6 +145,7 @@ class CircleIconButton extends StatelessWidget {
     this.background,
     this.color = Colors.white,
     this.tooltip,
+    this.badge = 0,
   });
 
   final IconData icon;
@@ -115,6 +155,9 @@ class CircleIconButton extends StatelessWidget {
   final Color? background;
   final Color color;
   final String? tooltip;
+
+  /// Optional count bubble in the top-right corner (0 hides it).
+  final int badge;
 
   @override
   Widget build(BuildContext context) {
@@ -127,7 +170,16 @@ class CircleIconButton extends StatelessWidget {
         child: SizedBox(
           width: size,
           height: size,
-          child: Icon(icon, size: iconSize, color: color),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Center(
+                child: Icon(icon, size: iconSize, color: color),
+              ),
+              if (badge > 0)
+                Positioned(right: 0, top: 0, child: CountBadge(count: badge)),
+            ],
+          ),
         ),
       ),
     );

@@ -6,6 +6,7 @@ import '../../core/realtime/socket_service.dart';
 import '../../data/repositories/discover_repository.dart';
 import '../../data/repositories/feed_repository.dart';
 import '../../data/repositories/friend_repository.dart';
+import '../../data/repositories/news_repository.dart';
 import '../../data/repositories/notification_repository.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/di.dart';
@@ -18,6 +19,7 @@ import '../chats/chats_page.dart';
 import '../explore/explore_page.dart';
 import '../feed/feed_controller.dart';
 import '../feed/feed_page.dart';
+import '../news/news_badge_controller.dart';
 import '../notifications/notifications_controller.dart';
 import '../notifications/notifications_page.dart';
 import '../post/create_post_page.dart';
@@ -55,6 +57,11 @@ class _HomeShellState extends State<HomeShell> {
         Get.find<AuthController>(),
       ),
     );
+    // Refresh the unseen news badge whenever the shell is (re)built, e.g. right
+    // after a login.
+    ensurePut<NewsBadgeController>(
+      () => NewsBadgeController(Get.find<NewsRepository>()),
+    ).load();
     if (!Get.isRegistered<ChatsController>()) {
       Get.put(
         ChatsController(

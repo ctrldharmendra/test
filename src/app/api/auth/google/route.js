@@ -49,7 +49,7 @@ export async function POST(request) {
       // The rest of the backend verifies the access token with
       // ACCESS_TOKEN_SECRET, and the app keeps itself signed in by refreshing
       // this session, so both tokens are issued exactly like /api/auth/login
-      // (refresh token valid for 30 days).
+      // (refresh token valid for a year, rotated on every refresh).
       const accessToken = jwt.sign(
         { userId: user.id, username: user.username, email: user.email },
         process.env.ACCESS_TOKEN_SECRET,
@@ -59,7 +59,7 @@ export async function POST(request) {
       const refreshToken = jwt.sign(
         { userId: user.id, username: user.username, email: user.email },
         process.env.REFRESH_TOKEN_SECRET,
-        { expiresIn: "30d" }
+        { expiresIn: "365d" }
       );
 
       const response = NextResponse.json(
@@ -79,7 +79,7 @@ export async function POST(request) {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         sameSite: "lax",
-        maxAge: 30 * 24 * 60 * 60,
+        maxAge: 365 * 24 * 60 * 60,
         path: "/",
       });
 

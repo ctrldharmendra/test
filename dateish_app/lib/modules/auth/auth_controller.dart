@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:get/get.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/network/session_store.dart';
+import '../../core/preferences/app_preferences.dart';
 import '../../core/realtime/socket_service.dart';
 import '../../core/utils/app_toast.dart';
 import '../../core/utils/session_reset.dart';
@@ -35,22 +38,78 @@ class AuthController extends GetxController {
   SessionUser? get session => user.value;
 
   /// Restores a persisted cookie session on cold start.
+  ///
+  /// The session is only dropped when the server explicitly rejects it. A
+  /// sleeping backend or a moment without network used to wipe the cookies and
+  /// bounce the user to the login screen, which is what made the app log out on
+  /// its own.
   Future<void> bootstrap() async {
     booting.value = true;
     try {
-      if (SessionStore.hasSession) {
-        final restored = await _repository.me();
-        if (restored != null) {
-          _setUser(restored);
-        } else {
-          await SessionStore.clear();
-        }
+      if (!SessionStore.hasSession) return;
+
+      final cached = SessionStore.cachedUser;
+      if (cached != null) {
+        // Open the app immediately with the last confirmed user and validate
+        // the session in the background.
+        _setUser(cached);
+        booting.value = false;
+        unawaited(_verifySession());
+        return;
       }
-    } catch (_) {
-      // Offline start with a stale cookie: fall back to the login screen.
-      await SessionStore.clear();
+
+      final restored = await _verifySession();
+      if (restored != null) {
+        _setUser(restored);
+      } else {
+        user.value = null;
+      }
     } finally {
       booting.value = false;
+    }
+  }
+
+  /// Calls /api/auth/authme, retrying transient failures. Returns the current
+  /// user, or null when the session is gone.
+  Future<SessionUser?> _verifySession() async {
+    for (var attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        final restored = await _repository.me();
+        if (restored == null) {
+          await SessionStore.clear();
+          user.value = null;
+          return null;
+        }
+        _setUser(restored);
+        return restored;
+      } on ApiException catch (error) {
+        // 401/403 means the refresh token itself was rejected: signed out.
+        // Anything else is transient, so retry and keep the stored session.
+        if (error.statusCode == 401 || error.statusCode == 403) {
+          await SessionStore.clear();
+          return null;
+        }
+      } catch (_) {
+        // Network/timeout: retry below.
+      }
+
+      if (attempt < 2) {
+        await Future.delayed(Duration(milliseconds: 500 * (attempt + 1)));
+      }
+    }
+
+    return SessionStore.cachedUser;
+  }
+
+  /// Keeps the rolling session alive while the app is being used (called when
+  /// the app returns to the foreground). Failures are ignored on purpose.
+  Future<void> ensureSession() async {
+    if (user.value == null || !SessionStore.hasSession) return;
+    try {
+      final restored = await _repository.me();
+      if (restored != null) _setUser(restored);
+    } catch (_) {
+      // Offline/expired-but-renewable: the next request retries the refresh.
     }
   }
 
@@ -66,7 +125,7 @@ class AuthController extends GetxController {
       clearSessionControllers();
       _setUser(session);
       AppToast.success('Login successful');
-      Get.offAllNamed(AppRoutes.explore);
+      _goToStartScreen();
       return true;
     } on ApiException catch (error) {
       AppToast.error(error.message);
@@ -155,7 +214,7 @@ class AuthController extends GetxController {
           clearSessionControllers();
           _setUser(restored);
           AppToast.success('Logged in successfully');
-          Get.offAllNamed(AppRoutes.explore);
+          _goToStartScreen();
         }
       }
       return result;
@@ -165,7 +224,8 @@ class AuthController extends GetxController {
       // A plain user cancellation is silent; an "account reauth failed"
       // (error 16) or a "developer console is not set up correctly" (28444)
       // is a configuration problem, not a cancellation, so surface it.
-      final isRealCancel = error.code == GoogleSignInExceptionCode.canceled &&
+      final isRealCancel =
+          error.code == GoogleSignInExceptionCode.canceled &&
           !lower.contains('reauth') &&
           !lower.contains('developer console') &&
           !lower.contains('account reauth');
@@ -174,8 +234,8 @@ class AuthController extends GetxController {
       final hint = description.isNotEmpty
           ? description
           : 'Google sign-in failed. Add this app\'s SHA-1 (package '
-              'com.dateish.dateish_app) to an Android OAuth client in Google '
-              'Cloud Console.';
+                'com.dateish.dateish_app) to an Android OAuth client in Google '
+                'Cloud Console.';
       AppToast.error(hint);
       // Leave a breadcrumb in the debug console so the exact cause is visible
       // when running `flutter run`.
@@ -217,7 +277,7 @@ class AuthController extends GetxController {
       if (restored != null) {
         _setUser(restored);
         AppToast.success('Account created successfully');
-        Get.offAllNamed(AppRoutes.explore);
+        _goToStartScreen();
         return true;
       }
 
@@ -253,12 +313,23 @@ class AuthController extends GetxController {
       final restored = await _repository.me();
       if (restored != null) {
         user.value = restored;
+        await SessionStore.saveUser(restored);
       }
     } catch (_) {}
   }
 
+  /// Opens the start screen the user chose in Settings (News or Explore).
+  void _goToStartScreen() {
+    final newsHome =
+        Get.isRegistered<AppPreferences>() &&
+        Get.find<AppPreferences>().newsAsDefaultHome.value;
+    Get.offAllNamed(newsHome ? AppRoutes.news : AppRoutes.explore);
+  }
+
   void _setUser(SessionUser session) {
     user.value = session;
+    // Persist the user so the next cold start can open offline.
+    unawaited(SessionStore.saveUser(session));
     _socket.startSession(session.id);
     _syncNotificationBadge();
   }

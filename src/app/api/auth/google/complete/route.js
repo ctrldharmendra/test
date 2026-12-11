@@ -118,7 +118,7 @@ export async function POST(request) {
     const refreshToken = jwt.sign(
       { userId, username },
       process.env.REFRESH_TOKEN_SECRET,
-      { expiresIn: "30d" }
+      { expiresIn: "365d" }
     );
 
     const response = NextResponse.json(
@@ -138,7 +138,7 @@ export async function POST(request) {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
-      maxAge: 30 * 24 * 60 * 60,
+      maxAge: 365 * 24 * 60 * 60,
       path: "/",
     });
 

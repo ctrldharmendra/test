@@ -3,6 +3,8 @@ import 'package:get/get.dart';
 import '../../modules/chats/chats_controller.dart';
 import '../../modules/explore/explore_controller.dart';
 import '../../modules/feed/feed_controller.dart';
+import '../../modules/news/news_badge_controller.dart';
+import '../../modules/news/news_controller.dart';
 import '../../modules/notifications/notifications_controller.dart';
 import '../../modules/profile/profile_controller.dart';
 import '../../modules/profile/user_profile_controller.dart';
@@ -19,6 +21,10 @@ void clearSessionControllers() {
   _drop<ProfileController>();
   _drop<UserProfileController>();
   _drop<NotificationsController>();
+  _drop<NewsController>();
+  if (Get.isRegistered<NewsBadgeController>()) {
+    Get.find<NewsBadgeController>().reset();
+  }
   _drop<ExploreController>();
   _drop<PeopleSearchController>();
   _drop<SettingsController>();

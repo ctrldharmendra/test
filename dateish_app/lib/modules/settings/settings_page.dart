@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import '../../core/preferences/app_preferences.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/app_date.dart';
 import '../../core/utils/di.dart';
@@ -46,10 +47,7 @@ class SettingsPage extends StatelessWidget {
               description: 'Your personal information',
               initiallyOpen: true,
               children: [
-                _InfoRow(
-                  label: 'Full name',
-                  value: session?.fullName ?? '-',
-                ),
+                _InfoRow(label: 'Full name', value: session?.fullName ?? '-'),
                 _InfoRow(
                   label: 'Username',
                   value: '@${session?.username ?? '-'}',
@@ -84,8 +82,7 @@ class SettingsPage extends StatelessWidget {
                 Obx(
                   () => _ToggleRow(
                     label: 'Private profile',
-                    description:
-                        'Only friends can see your posts and details. Others must send a friend request.',
+                    description: 'Only friends can see your posts and details. Others must send a friend request.',
                     value: controller.flags.isPrivate,
                     onChanged: (value) => controller.updatePrivacy(
                       controller.flags.copyWith(isPrivate: value),
@@ -198,6 +195,24 @@ class SettingsPage extends StatelessWidget {
                     ),
                   ),
                 ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _Section(
+              title: 'App',
+              icon: Icons.auto_awesome_outlined,
+              description: 'Choose what opens first',
+              initiallyOpen: true,
+              children: [
+                Obx(() {
+                  final prefs = Get.find<AppPreferences>();
+                  return _ToggleRow(
+                    label: 'Set news page as my home page',
+                    description: 'Open the app on News instead of Explore. Saved on this device and kept after restarting.',
+                    value: prefs.newsAsDefaultHome.value,
+                    onChanged: prefs.setNewsAsDefaultHome,
+                  );
+                }),
               ],
             ),
             const SizedBox(height: 12),
@@ -365,9 +380,7 @@ class _SectionState extends State<_Section> {
           if (_open)
             Container(
               decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: AppColors.border(0.06)),
-                ),
+                border: Border(top: BorderSide(color: AppColors.border(0.06))),
               ),
               child: Column(children: widget.children),
             ),

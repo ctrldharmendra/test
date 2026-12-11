@@ -17,6 +17,7 @@ class AppRoutes {
   static const String chats = '/chats';
   static const String chatRoom = '/chats/room';
 
+  static const String news = '/news';
   static const String notifications = '/notifications';
   static const String profile = '/profile';
   static const String userProfile = '/user';

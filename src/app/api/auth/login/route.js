@@ -23,11 +23,12 @@ const createAccessToken = (user) => {
     return accessToken;
 }
 
-// Sessions must stay signed in for 30 days, so the refresh token (and its
-// cookie) always lives that long; the short-lived access token is renewed
-// silently through POST /api/auth/refresh.
-const REFRESH_TOKEN_EXPIRATION = "30d";
-const REFRESH_TOKEN_MAX_AGE = 30 * 24 * 60 * 60;
+// Sessions must not expire while the user keeps the app installed, so the
+// refresh token (and its cookie) lives for a year and slides forward on every
+// rotation; the short-lived access token is renewed silently through
+// POST /api/auth/refresh. Only an explicit logout ends the session.
+const REFRESH_TOKEN_EXPIRATION = "365d";
+const REFRESH_TOKEN_MAX_AGE = 365 * 24 * 60 * 60;
 
 // CREATE REFRESH TOKEN FUNCTION
 const createRefreshToken = (user) => {

@@ -6,6 +6,7 @@ import '../../core/network/api_client.dart';
 import '../../core/realtime/socket_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/app_date.dart';
+
 import '../../core/utils/app_toast.dart';
 import '../../core/utils/media_downloader.dart';
 import '../../core/widgets/avatar.dart';
@@ -13,6 +14,7 @@ import '../../core/widgets/skeletons.dart';
 import '../../core/widgets/state_views.dart';
 import '../../data/models/post_models.dart';
 import '../../routes/app_routes.dart';
+import '../news/widgets/news_shortcut_button.dart';
 import 'feed_controller.dart';
 
 class FeedPage extends StatefulWidget {
@@ -52,84 +54,139 @@ class _FeedPageState extends State<FeedPage> {
       backgroundColor: AppColors.background,
       body: SafeArea(
         bottom: false,
-        child: Obx(() {
-          if (_feed.loading.value) {
-            return const FeedSkeleton();
-          }
-          if (_feed.error.value.isNotEmpty && _feed.posts.isEmpty) {
-            return ErrorState(message: _feed.error.value, onRetry: _feed.fetch);
-          }
-          if (_feed.posts.isEmpty) {
-            return RefreshIndicator(
-              onRefresh: () => _feed.fetch(silent: true),
-              color: AppColors.accent,
-              child: ListView(
-                children: const [
-                  SizedBox(height: 120),
-                  EmptyState(
-                    icon: Icons.photo_camera_back_outlined,
-                    title: 'No posts yet',
-                    description: 'New posts will appear here.',
-                  ),
-                ],
-              ),
-            );
-          }
-
-          return RefreshIndicator(
-            onRefresh: () => _feed.fetch(silent: true),
-            color: AppColors.accent,
-            child: ListView.builder(
-              controller: _scroll,
-              padding: const EdgeInsets.only(bottom: 24),
-              itemCount: _feed.posts.length + 1,
-              itemBuilder: (context, index) {
-                if (index == _feed.posts.length) {
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 18),
-                    child: Center(
-                      child: _feed.loadingMore.value
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Text(
-                              _feed.hasMore.value
-                                  ? 'Scroll for more'
-                                  : "You're all caught up",
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: Colors.white.withValues(alpha: 0.3),
-                              ),
-                            ),
+        child: Column(
+          children: [
+            _FeedHeader(onOpenNews: () => Get.toNamed(AppRoutes.news)),
+            Expanded(
+              child: Obx(() {
+                if (_feed.loading.value) {
+                  return const FeedSkeleton();
+                }
+                if (_feed.error.value.isNotEmpty && _feed.posts.isEmpty) {
+                  return ErrorState(
+                    message: _feed.error.value,
+                    onRetry: _feed.fetch,
+                  );
+                }
+                if (_feed.posts.isEmpty) {
+                  return RefreshIndicator(
+                    onRefresh: () => _feed.fetch(silent: true),
+                    color: AppColors.accent,
+                    child: ListView(
+                      children: const [
+                        SizedBox(height: 120),
+                        EmptyState(
+                          icon: Icons.photo_camera_back_outlined,
+                          title: 'No posts yet',
+                          description: 'New posts will appear here.',
+                        ),
+                      ],
                     ),
                   );
                 }
 
-                final post = _feed.posts[index];
-                return PostCard(
-                  post: post,
-                  online:
-                      _socket.onlineUserIds.contains(post.user.id) ||
-                      post.isOnline,
-                  onLike: () => _feed.toggleLike(post),
-                  onOpenProfile: () => Get.toNamed(
-                    AppRoutes.userProfile,
-                    arguments: {
-                      'username': post.user.username,
-                      'source': 'feed',
+                return RefreshIndicator(
+                  onRefresh: () => _feed.fetch(silent: true),
+                  color: AppColors.accent,
+                  child: ListView.builder(
+                    controller: _scroll,
+                    padding: const EdgeInsets.only(bottom: 24),
+                    itemCount: _feed.posts.length + 1,
+                    itemBuilder: (context, index) {
+                      if (index == _feed.posts.length) {
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 18),
+                          child: Center(
+                            child: _feed.loadingMore.value
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : Text(
+                                    _feed.hasMore.value
+                                        ? 'Scroll for more'
+                                        : "You're all caught up",
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.white.withValues(
+                                        alpha: 0.3,
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                        );
+                      }
+
+                      final post = _feed.posts[index];
+                      return PostCard(
+                        post: post,
+                        online:
+                            _socket.onlineUserIds.contains(post.user.id) ||
+                            post.isOnline,
+                        onLike: () => _feed.toggleLike(post),
+                        onOpenProfile: () => Get.toNamed(
+                          AppRoutes.userProfile,
+                          arguments: {
+                            'username': post.user.username,
+                            'source': 'feed',
+                          },
+                        ),
+                        onOpenPost: () => Get.toNamed(
+                          AppRoutes.postDetail,
+                          arguments: {'postId': post.id},
+                        ),
+                      );
                     },
                   ),
-                  onOpenPost: () => Get.toNamed(
-                    AppRoutes.postDetail,
-                    arguments: {'postId': post.id},
-                  ),
                 );
-              },
+              }),
             ),
-          );
-        }),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Feed app bar: logo + wordmark on the left, News shortcut on the right.
+class _FeedHeader extends StatelessWidget {
+  const _FeedHeader({required this.onOpenNews});
+
+  final VoidCallback onOpenNews;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.border(0.07))),
+      ),
+      child: Row(
+        children: [
+          Image.asset(
+            'assets/dateishLogo.png',
+            width: 26,
+            height: 26,
+            fit: BoxFit.contain,
+          ),
+          const SizedBox(width: 8),
+          const Text(
+            'Dateish',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.5,
+            ),
+          ),
+          const Spacer(),
+          NewsShortcutButton(
+            background: Colors.white.withValues(alpha: 0.08),
+            onTap: onOpenNews,
+          ),
+        ],
       ),
     );
   }
@@ -315,24 +372,24 @@ class PostCard extends StatelessWidget {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 420),
                   child: CachedNetworkImage(
-                  imageUrl: image,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  placeholder: (_, _) =>
-                      Container(height: 260, color: AppColors.card),
-                  errorWidget: (_, _, _) => Container(
-                    height: 160,
-                    color: AppColors.card,
-                    alignment: Alignment.center,
-                    child: Icon(
-                      Icons.broken_image_outlined,
-                      color: Colors.white.withValues(alpha: 0.25),
+                    imageUrl: image,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                    placeholder: (_, _) =>
+                        Container(height: 260, color: AppColors.card),
+                    errorWidget: (_, _, _) => Container(
+                      height: 160,
+                      color: AppColors.card,
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Icons.broken_image_outlined,
+                        color: Colors.white.withValues(alpha: 0.25),
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
           // Actions
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),

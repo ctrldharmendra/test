@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 
 import '../../core/config/app_config.dart';
 import '../../core/notifications/local_notifications.dart';
+import '../../core/preferences/app_preferences.dart';
 import '../../core/theme/app_colors.dart';
 import '../../routes/app_routes.dart';
 import '../auth/auth_controller.dart';
@@ -30,7 +31,12 @@ class _SplashPageState extends State<SplashPage> {
     LocalNotifications.requestPermission();
 
     if (auth.isLoggedIn) {
-      Get.offAllNamed(AppRoutes.explore);
+      // The user may have chosen News as the start screen; that choice is kept
+      // in SharedPreferences so it survives restarts and recents cleanup.
+      final prefs = Get.find<AppPreferences>();
+      Get.offAllNamed(
+        prefs.newsAsDefaultHome.value ? AppRoutes.news : AppRoutes.explore,
+      );
       // A cold start from a tapped notification opens its target screen now
       // that the session and the route stack exist.
       LocalNotifications.flushPending();
