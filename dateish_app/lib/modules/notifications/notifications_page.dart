@@ -129,6 +129,7 @@ class NotificationsPage extends StatelessWidget {
                       final notification = items[index];
                       return _NotificationTile(
                         notification: notification,
+                        busy: controller.respondingId.value == notification.id,
                         onAccept: () => controller.respondToFriendRequest(
                           notification,
                           'accept',
@@ -304,12 +305,16 @@ class _NotificationTile extends StatelessWidget {
     required this.onTap,
     this.onAccept,
     this.onReject,
+    this.busy = false,
   });
 
   final AppNotification notification;
   final VoidCallback onTap;
   final VoidCallback? onAccept;
   final VoidCallback? onReject;
+
+  /// This row's accept / reject call is in flight.
+  final bool busy;
 
   IconData get _icon {
     switch (notification.type) {
@@ -437,7 +442,17 @@ class _NotificationTile extends StatelessWidget {
                 ],
               ],
             ),
-            if (notification.isFriendRequest && onAccept != null) ...[
+            if (notification.isFriendRequest && onAccept != null && busy) ...[
+              const SizedBox(width: 12),
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  valueColor: AlwaysStoppedAnimation(Colors.white70),
+                ),
+              ),
+            ] else if (notification.isFriendRequest && onAccept != null) ...[
               const SizedBox(width: 8),
               Column(
                 children: [

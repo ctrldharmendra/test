@@ -6,6 +6,7 @@ import '../modules/auth/signup/signup_page.dart';
 import '../modules/chats/chat_window_page.dart';
 import '../modules/home/home_shell.dart';
 import '../modules/news/news_page.dart';
+import '../modules/onboarding/onboarding_page.dart';
 import '../modules/notifications/notifications_page.dart';
 import '../modules/post/create_post_page.dart';
 import '../modules/post/post_detail_page.dart';
@@ -24,6 +25,12 @@ class AppPages {
 
   static final List<GetPage<dynamic>> routes = [
     GetPage(name: AppRoutes.splash, page: () => const SplashPage()),
+    GetPage(
+      name: AppRoutes.onboarding,
+      page: () => const OnboardingPage(),
+      transition: Transition.fadeIn,
+      transitionDuration: const Duration(milliseconds: 320),
+    ),
     GetPage(name: AppRoutes.login, page: () => const LoginPage()),
     GetPage(name: AppRoutes.signup, page: () => const SignupPage()),
     GetPage(

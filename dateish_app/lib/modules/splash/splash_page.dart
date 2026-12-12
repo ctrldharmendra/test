@@ -24,16 +24,23 @@ class _SplashPageState extends State<SplashPage> {
 
   Future<void> _boot() async {
     final auth = Get.find<AuthController>();
+    final prefs = Get.find<AppPreferences>();
     await auth.bootstrap();
     if (!mounted) return;
 
     // Ask once the activity is on screen, so Android can show the dialog.
     LocalNotifications.requestPermission();
 
+    // The two intro screens are a first-launch-only thing; after that they are
+    // never shown again, even across logouts.
+    if (!prefs.onboardingSeen.value) {
+      Get.offAllNamed(AppRoutes.onboarding);
+      return;
+    }
+
     if (auth.isLoggedIn) {
       // The user may have chosen News as the start screen; that choice is kept
       // in SharedPreferences so it survives restarts and recents cleanup.
-      final prefs = Get.find<AppPreferences>();
       Get.offAllNamed(
         prefs.newsAsDefaultHome.value ? AppRoutes.news : AppRoutes.explore,
       );

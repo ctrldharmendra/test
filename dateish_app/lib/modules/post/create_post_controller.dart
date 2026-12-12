@@ -2,6 +2,8 @@ import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/network/api_exception.dart';
+import '../../core/utils/image_compressor.dart';
+import '../../core/widgets/app_busy.dart';
 import '../../data/models/post_models.dart';
 import '../../data/repositories/feed_repository.dart';
 
@@ -19,10 +21,27 @@ class CreatePostController extends GetxController {
   Future<void> pickImage(ImageSource source) async {
     final picked = await _picker.pickImage(
       source: source,
-      imageQuality: 88,
-      maxWidth: 2200,
+      imageQuality: 100,
+      maxWidth: 2400,
+      maxHeight: 2400,
     );
-    if (picked != null) image.value = picked;
+    if (picked == null) return;
+
+    // Whatever was picked (a 6 MB PNG, a 4 MB JPEG) is stored as a WebP under
+    // 300 KB before it ever goes to the server.
+    final compressed = await AppBusy.run(
+      () => ImageCompressor.compress(picked.path),
+      message: 'Optimizing photo…',
+    );
+    if (isClosed) return;
+
+    image.value = compressed == null
+        ? picked
+        : XFile(
+            compressed.path,
+            name: compressed.fileName,
+            mimeType: compressed.mimeType,
+          );
   }
 
   void clearImage() => image.value = null;

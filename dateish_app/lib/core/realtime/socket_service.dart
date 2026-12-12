@@ -60,6 +60,7 @@ class SocketService extends GetxService {
     'conversation:reaction-updated',
     'post:like-updated',
     'notification:new',
+    'friend:responded',
   ];
 
   /// Emitted locally when the app comes back to the foreground.
@@ -141,14 +142,17 @@ class SocketService extends GetxService {
 
     socket.on('user:status-changed', (data) {
       if (data is! Map) return;
-      final userId = int.tryParse('${data['userId']}');
+      final map = Map<String, dynamic>.from(data);
+      final userId = int.tryParse('${map['userId']}');
       if (userId == null) return;
-      final isOnline = data['isOnline'] == true;
+      final isOnline = map['isOnline'] == true;
       if (isOnline) {
         if (!onlineUserIds.contains(userId)) onlineUserIds.add(userId);
       } else {
         onlineUserIds.remove(userId);
       }
+      // Chat list and chat header use this to pick up a fresh last seen.
+      _controller('user:status-changed').add(map);
     });
 
     socket.on('unread:count-updated', (data) {

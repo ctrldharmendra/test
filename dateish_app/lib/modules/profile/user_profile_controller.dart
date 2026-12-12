@@ -59,16 +59,21 @@ class UserProfileController extends GetxController {
       final current = friendship.value;
       if (current.friendshipId == null) return;
       if (asInt(event['friendshipId']) != current.friendshipId) return;
-      if (asInt(event['respondedBy']) == myId) return;
+
+      final status = asString(event['status'], current.status);
+      // Whoever answered cannot be the requester of this friendship.
+      final iResponded = asInt(event['respondedBy']) == myId;
 
       friendship.value = FriendshipState(
-        status: asString(event['status'], current.status),
+        status: status,
         friendshipId: current.friendshipId,
-        isRequester: true,
+        isRequester: !iResponded,
         reRequestAfter: asStringOrNull(event['reRequestAfter']),
         canReRequest: false,
+        cooldownDays: asIntOrNull(event['cooldownDays']),
       );
-      if (asString(event['status']) == 'accepted') refresh();
+      // The other side accepted: friend-only parts of this page just unlocked.
+      if (status == 'accepted' && !iResponded) refresh();
     });
 
     refresh();
@@ -255,6 +260,7 @@ class UserProfileController extends GetxController {
           'username': user.username,
           'fullName': user.fullName,
           'image': user.image,
+          'lastSeenAt': user.lastSeenAt,
         },
       );
     } on ApiException catch (exception) {

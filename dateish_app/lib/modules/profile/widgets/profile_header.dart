@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/app_date.dart';
 import '../../../core/widgets/avatar.dart';
 import '../../../data/models/user_models.dart';
 
@@ -15,6 +16,7 @@ class ProfileHeader extends StatelessWidget {
     this.showEmail = false,
     this.distanceLabel,
     this.online,
+    this.showLastSeen = true,
   });
 
   final ProfileUser user;
@@ -30,6 +32,9 @@ class ProfileHeader extends StatelessWidget {
   final List<Widget> actions;
   final bool showEmail;
   final String? distanceLabel;
+
+  /// False on your own profile: you do not need your last seen there.
+  final bool showLastSeen;
 
   @override
   Widget build(BuildContext context) {
@@ -87,6 +92,22 @@ class ProfileHeader extends StatelessWidget {
               style: TextStyle(
                 fontSize: 11,
                 color: Colors.white.withValues(alpha: 0.35),
+              ),
+            ),
+          ],
+          // Presence line. Empty when the backend withheld the timestamp, which
+          // is exactly what happens when either side turned last seen off.
+          if (showLastSeen &&
+              !(online ?? user.isOnline) &&
+              AppDate.lastSeenLabel(user.lastSeenAt).isNotEmpty) ...[
+            const SizedBox(height: 3),
+            Text(
+              AppDate.lastSeenLabel(user.lastSeenAt),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10.5,
+                color: Colors.white.withValues(alpha: 0.4),
               ),
             ),
           ],

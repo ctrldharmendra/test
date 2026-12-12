@@ -260,6 +260,7 @@ class ProfileUser {
     this.longitude,
     this.isPrivate = false,
     this.isRestricted = false,
+    this.lastSeenAt,
   });
 
   final int id;
@@ -277,6 +278,10 @@ class ProfileUser {
   final bool isOnline;
   final double? latitude;
   final double? longitude;
+
+  /// Presence fallback for offline users. Null when either user turned last
+  /// seen off — the backend then withholds it.
+  final String? lastSeenAt;
 
   /// Private accounts only accept messages from friends.
   final bool isPrivate;
@@ -302,6 +307,7 @@ class ProfileUser {
     longitude: asDoubleOrNull(json['longitude']),
     isPrivate: asBool(json['isPrivate']),
     isRestricted: asBool(json['isRestricted']),
+    lastSeenAt: asStringOrNull(json['lastSeenAt'] ?? json['last_seen_at']),
   );
 
   ProfileUser copyWith({int? dpLikeCount, bool? dpLikedByMe, bool? isOnline}) {
@@ -323,6 +329,7 @@ class ProfileUser {
       longitude: longitude,
       isPrivate: isPrivate,
       isRestricted: isRestricted,
+      lastSeenAt: lastSeenAt,
     );
   }
 }

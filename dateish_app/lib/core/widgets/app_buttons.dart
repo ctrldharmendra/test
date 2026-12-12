@@ -97,37 +97,54 @@ class AppButton extends StatelessWidget {
 
 /// Small red count bubble used on icon buttons and nav items.
 ///
-/// Renders nothing for counts <= 0 and caps the label at `99+`.
+/// Renders nothing for counts <= 0 and caps the label at `9+`, so the badge
+/// stays a tidy pill and the text is never clipped, whatever the font scale.
 class CountBadge extends StatelessWidget {
   const CountBadge({
     super.key,
     required this.count,
     this.borderColor = AppColors.background,
+    this.height = 16,
+    this.fontSize = 9.5,
   });
 
   final int count;
   final Color borderColor;
 
+  /// Diameter for a single digit; the pill grows only as wide as needed.
+  final double height;
+  final double fontSize;
+
   @override
   Widget build(BuildContext context) {
     if (count <= 0) return const SizedBox.shrink();
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      constraints: const BoxConstraints(minWidth: 15),
-      height: 15,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: AppColors.accent,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: borderColor),
-      ),
-      child: Text(
-        count > 99 ? '99+' : '$count',
-        style: const TextStyle(
-          fontSize: 8,
-          fontWeight: FontWeight.w700,
-          color: Colors.white,
+    final label = count > 9 ? '9+' : '$count';
+
+    // The badge is a fixed-size element, so it must not follow the system font
+    // scale: that is what used to push the digits out of the bubble.
+    return MediaQuery.withNoTextScaling(
+      child: Container(
+        height: height,
+        constraints: BoxConstraints(minWidth: height),
+        padding: EdgeInsets.symmetric(horizontal: label.length > 1 ? 4 : 0),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppColors.accent,
+          borderRadius: BorderRadius.circular(height),
+          border: Border.all(color: borderColor, width: 1.2),
+        ),
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          style: TextStyle(
+            fontSize: fontSize,
+            height: 1,
+            letterSpacing: 0,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
         ),
       ),
     );
@@ -161,7 +178,7 @@ class CircleIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final button = Material(
+    final circle = Material(
       color: background ?? Colors.white.withValues(alpha: 0.06),
       shape: const CircleBorder(),
       clipBehavior: Clip.antiAlias,
@@ -170,19 +187,22 @@ class CircleIconButton extends StatelessWidget {
         child: SizedBox(
           width: size,
           height: size,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Center(
-                child: Icon(icon, size: iconSize, color: color),
-              ),
-              if (badge > 0)
-                Positioned(right: 0, top: 0, child: CountBadge(count: badge)),
-            ],
-          ),
+          child: Center(child: Icon(icon, size: iconSize, color: color)),
         ),
       ),
     );
+
+    // The badge lives outside the (clipped) circle, otherwise its top-right
+    // corner gets cut off.
+    final button = badge > 0
+        ? Stack(
+            clipBehavior: Clip.none,
+            children: [
+              circle,
+              Positioned(top: -3, right: -3, child: CountBadge(count: badge)),
+            ],
+          )
+        : circle;
 
     if (tooltip == null) return button;
     return Tooltip(message: tooltip!, child: button);

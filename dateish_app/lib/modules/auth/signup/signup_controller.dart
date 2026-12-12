@@ -6,6 +6,8 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../core/utils/app_date.dart';
 import '../../../core/utils/app_toast.dart';
+import '../../../core/utils/image_compressor.dart';
+import '../../../core/widgets/app_busy.dart';
 import '../../../data/models/notification_model.dart';
 import '../../../data/repositories/auth_repository.dart';
 import '../../../data/repositories/notification_repository.dart'
@@ -65,11 +67,26 @@ class SignupController extends GetxController {
     try {
       final file = await _picker.pickImage(
         source: ImageSource.gallery,
-        maxWidth: 1200,
-        imageQuality: 88,
+        maxWidth: 2000,
+        maxHeight: 2000,
+        imageQuality: 100,
       );
       if (file == null) return;
-      profileImage.value = file;
+
+      // Signup photos are stored as a WebP under 300 KB too.
+      final compressed = await AppBusy.run(
+        () => ImageCompressor.compress(file.path, maxDimension: 1080),
+        message: 'Optimizing photo…',
+      );
+      if (isClosed) return;
+
+      profileImage.value = compressed == null
+          ? file
+          : XFile(
+              compressed.path,
+              name: compressed.fileName,
+              mimeType: compressed.mimeType,
+            );
     } catch (error) {
       AppToast.error('Could not open the gallery');
     }

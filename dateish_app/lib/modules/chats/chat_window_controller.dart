@@ -6,6 +6,8 @@ import 'package:image_picker/image_picker.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/realtime/socket_service.dart';
 import '../../core/utils/app_toast.dart';
+import '../../core/utils/image_compressor.dart';
+import '../../core/widgets/app_busy.dart';
 import '../../data/models/chat_models.dart';
 import '../../data/models/json_utils.dart';
 import '../../data/repositories/chat_repository.dart';
@@ -17,6 +19,7 @@ typedef ChatWindowArgs = ({
   String username,
   String fullName,
   String image,
+  String? lastSeenAt,
 });
 
 class ChatWindowController extends GetxController {
@@ -34,6 +37,7 @@ class ChatWindowController extends GetxController {
         username: args.username,
         fullName: args.fullName,
         image: args.image,
+        lastSeenAt: args.lastSeenAt,
       );
   int get myId => _auth.user.value?.id ?? 0;
 
@@ -49,6 +53,10 @@ class ChatWindowController extends GetxController {
   final RxBool otherTyping = false.obs;
   final RxBool otherOnline = false.obs;
 
+  /// Last seen of the other person, matching the page's source of truth: the
+  /// navigation args when they carry it, otherwise the conversations payload.
+  final RxString otherLastSeenAt = ''.obs;
+
   /// Disappearing messages mode of this conversation (`off`/`5h`/`12h`/`24h`).
   final RxString disappearMode = 'off'.obs;
 
@@ -62,6 +70,10 @@ class ChatWindowController extends GetxController {
     super.onInit();
     _socket.joinConversation(conversationId);
     otherOnline.value = _socket.onlineUserIds.contains(args.userId);
+    otherLastSeenAt.value = args.lastSeenAt ?? '';
+    if (otherLastSeenAt.value.isEmpty && !otherOnline.value) {
+      unawaited(_fillLastSeen());
+    }
 
     _subs.add(_socket.on('message:new').listen(_onMessage));
     _subs.add(_socket.on('message:delivered').listen(_onDelivered));
@@ -69,6 +81,7 @@ class ChatWindowController extends GetxController {
     _subs.add(_socket.on('message:edited').listen(_onEdited));
     _subs.add(_socket.on('message:deleted').listen(_onDeleted));
     _subs.add(_socket.on('message:reacted').listen(_onReacted));
+    _subs.add(_socket.on('user:status-changed').listen(_onPresenceChanged));
     _subs.add(_socket.on('typing:update').listen(_onTyping));
     _subs.add(_socket.on('message:error').listen(_onError));
     _subs.add(
@@ -95,6 +108,37 @@ class ChatWindowController extends GetxController {
       sub.cancel();
     }
     super.onClose();
+  }
+
+  /// The other person went online or offline while this chat is open. Going
+  /// offline is when their last seen becomes meaningful: the server writes the
+  /// timestamp just before broadcasting, so re-reading it gives the fresh time.
+  void _onPresenceChanged(Map<String, dynamic> event) {
+    if (asInt(event['userId']) != args.userId) return;
+
+    final online = event['isOnline'] == true;
+    otherOnline.value = online;
+    if (online) {
+      otherLastSeenAt.value = '';
+      return;
+    }
+    unawaited(_fillLastSeen());
+  }
+
+  /// Opens without a timestamp (from a notification, for example): look it up
+  /// once. The backend withholds it unless both sides allow last seen, so a
+  /// hidden value simply keeps the header at "Offline".
+  Future<void> _fillLastSeen() async {
+    try {
+      final page = await _repo.conversations(limit: 50);
+      for (final conversation in page.conversations) {
+        if (conversation.conversationId != conversationId) continue;
+        otherLastSeenAt.value = conversation.otherUser.lastSeenAt ?? '';
+        return;
+      }
+    } catch (_) {
+      // Presence is decoration; the chat still works without it.
+    }
   }
 
   Future<void> load() async {
@@ -177,17 +221,26 @@ class ChatWindowController extends GetxController {
 
     final picked = await _picker.pickImage(
       source: ImageSource.gallery,
-      imageQuality: 85,
-      maxWidth: 2000,
+      imageQuality: 100,
+      maxWidth: 2400,
+      maxHeight: 2400,
     );
     if (picked == null) return;
+
+    // Chat photos are stored as a WebP under 300 KB, so sending one stays fast
+    // on mobile data.
+    final compressed = await AppBusy.run(
+      () => ImageCompressor.compress(picked.path),
+      message: 'Optimizing photo…',
+    );
+    if (isClosed) return;
 
     uploading.value = true;
     try {
       final url = await _repo.uploadMessageImage(
-        filePath: picked.path,
-        fileName: picked.name,
-        mimeType: picked.mimeType,
+        filePath: compressed?.path ?? picked.path,
+        fileName: compressed?.fileName ?? picked.name,
+        mimeType: compressed?.mimeType ?? picked.mimeType,
       );
 
       final tempId = 'tmp-${DateTime.now().microsecondsSinceEpoch}';

@@ -174,24 +174,13 @@ class _FriendshipActions extends StatelessWidget {
       final openingChat = controller.openingChat.value;
       final friendBusy = controller.friendBusy.value;
 
-      if (friendship.isAccepted ||
-          (friendship.isNone && !user.isPrivate) ||
-          (friendship.isNone && controller.myId == user.id)) {
+      if (friendship.isAccepted || controller.myId == user.id) {
         return _ActionButton(
           label: openingChat ? 'Opening...' : 'Message',
           icon: Icons.chat_bubble_outline,
           primary: true,
           busy: openingChat,
           onTap: controller.messageUser,
-        );
-      }
-
-      if (friendship.isPendingSent) {
-        return _ActionButton(
-          label: 'Requested · tap to cancel',
-          icon: Icons.hourglass_empty,
-          busy: friendBusy,
-          onTap: controller.cancelFriendRequest,
         );
       }
 
@@ -217,6 +206,28 @@ class _FriendshipActions extends StatelessWidget {
               ),
             ),
           ],
+        );
+      }
+
+      // Public profiles accept direct messages, so the friendship history
+      // (including a rejection) never blocks the Message button. Only the
+      // target's own privacy decides that.
+      if (!user.isPrivate) {
+        return _ActionButton(
+          label: openingChat ? 'Opening...' : 'Message',
+          icon: Icons.chat_bubble_outline,
+          primary: true,
+          busy: openingChat,
+          onTap: controller.messageUser,
+        );
+      }
+
+      if (friendship.isPendingSent) {
+        return _ActionButton(
+          label: 'Requested · tap to cancel',
+          icon: Icons.hourglass_empty,
+          busy: friendBusy,
+          onTap: controller.cancelFriendRequest,
         );
       }
 

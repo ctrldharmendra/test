@@ -9,7 +9,9 @@ import '../../data/repositories/friend_repository.dart';
 import '../../data/repositories/news_repository.dart';
 import '../../data/repositories/notification_repository.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/app_toast.dart';
 import '../../core/utils/di.dart';
+import '../../core/widgets/app_buttons.dart';
 import '../../core/widgets/avatar.dart';
 import '../../routes/app_routes.dart';
 import '../auth/auth_controller.dart';
@@ -95,10 +97,17 @@ class _HomeShellState extends State<HomeShell> {
           HapticFeedback.selectionClick();
           final created = await Get.to(() => const CreatePostPage());
           if (created == true) {
+            HapticFeedback.mediumImpact();
             // Show the post straight away: jump to the feed and reload it.
             setState(() => _index = HomeTabs.feed);
             Get.find<FeedController>().fetch(silent: true);
             Get.find<ProfileController>().refresh();
+            // Shown here, after the composer has closed, so it is never hidden
+            // by the page transition.
+            AppToast.success(
+              'Your post is live on your feed',
+              title: 'Post shared',
+            );
           }
         },
       ),
@@ -107,6 +116,12 @@ class _HomeShellState extends State<HomeShell> {
 
   void _select(int index) {
     setState(() => _index = index);
+
+    // Tapping the Feed tab refreshes it, including when you are already there.
+    if (index == HomeTabs.feed) {
+      Get.find<FeedController>().fetch(silent: true);
+    }
+
     if (index == HomeTabs.notifications) {
       // Reading the alerts tab clears the badge, even if no alert was opened.
       ensurePut<NotificationsController>(
@@ -156,8 +171,8 @@ class _BottomNav extends StatelessWidget {
                 label: 'Home',
               ),
               _item(
-                icon: Icons.explore_outlined,
-                activeIcon: Icons.explore,
+                icon: Icons.grid_view_outlined,
+                activeIcon: Icons.grid_view_rounded,
                 tab: HomeTabs.feed,
                 label: 'Feed',
               ),
@@ -270,25 +285,11 @@ class _BottomNav extends StatelessWidget {
                   Icon(selected ? activeIcon : icon, size: 20, color: color),
                 if (badge > 0)
                   Positioned(
-                    right: -8,
+                    right: -7,
                     top: -4,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      constraints: const BoxConstraints(minWidth: 15),
-                      height: 15,
-                      decoration: BoxDecoration(
-                        color: AppColors.accent,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        badge > 99 ? '99+' : '$badge',
-                        style: const TextStyle(
-                          fontSize: 8,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      ),
+                    child: CountBadge(
+                      count: badge,
+                      borderColor: const Color(0xFF0B0B0B),
                     ),
                   ),
               ],

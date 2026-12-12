@@ -46,7 +46,8 @@ class CreatePostPage extends StatelessWidget {
                         return;
                       }
                       controller.reset();
-                      AppToast.success('Post created');
+                      // The success toast is shown by the home shell once this
+                      // page has closed, so the route transition cannot hide it.
                       Get.back(result: true);
                     },
               child: controller.submitting.value

@@ -71,6 +71,30 @@ class AppDate {
     return DateFormat('MMM d').format(created);
   }
 
+  /// Presence line under a name: "Last seen just now", "Last seen 12m ago",
+  /// "Last seen yesterday", "Last seen on Sep 12". Empty when the backend hid
+  /// the timestamp (the user, or the viewer, turned last seen off).
+  static String lastSeenLabel(String? value) {
+    final seen = _parse(value);
+    if (seen == null) return '';
+
+    final diff = DateTime.now().difference(seen);
+    final seconds = diff.inSeconds < 0 ? 0 : diff.inSeconds;
+    if (seconds < 60) return 'Last seen just now';
+
+    final minutes = seconds ~/ 60;
+    if (minutes < 60) return 'Last seen ${minutes}m ago';
+
+    final hours = minutes ~/ 60;
+    if (hours < 24) return 'Last seen ${hours}h ago';
+
+    final days = hours ~/ 24;
+    if (days == 1) return 'Last seen yesterday';
+    if (days < 7) return 'Last seen ${days}d ago';
+
+    return 'Last seen on ${DateFormat('MMM d').format(seen)}';
+  }
+
   /// "9:41 PM" like the chat bubbles.
   static String messageTime(String? value) {
     final created = _parse(value);

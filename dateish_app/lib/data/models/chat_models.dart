@@ -8,6 +8,7 @@ class ChatUser {
     required this.fullName,
     required this.image,
     this.online = false,
+    this.lastSeenAt,
   });
 
   final int id;
@@ -16,20 +17,32 @@ class ChatUser {
   final String image;
   final bool online;
 
+  /// Null when last seen is hidden — either side can turn it off, and the
+  /// backend then never sends the timestamp.
+  final String? lastSeenAt;
+
   factory ChatUser.fromJson(Map<String, dynamic> json) => ChatUser(
         id: asInt(json['id']),
         username: asString(json['username']),
         fullName: asString(json['fullName'] ?? json['fullname']),
         image: asString(json['image'] ?? json['dp']),
         online: asBool(json['online']),
+        lastSeenAt: asStringOrNull(
+          json['lastSeenAt'] ?? json['last_seen_at'],
+        ),
       );
 
-  ChatUser copyWith({bool? online}) => ChatUser(
+  ChatUser copyWith({
+    bool? online,
+    String? lastSeenAt,
+    bool clearLastSeen = false,
+  }) => ChatUser(
         id: id,
         username: username,
         fullName: fullName,
         image: image,
         online: online ?? this.online,
+        lastSeenAt: clearLastSeen ? null : (lastSeenAt ?? this.lastSeenAt),
       );
 }
 

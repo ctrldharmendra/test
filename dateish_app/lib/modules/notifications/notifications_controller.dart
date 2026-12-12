@@ -20,9 +20,13 @@ class NotificationsController extends GetxController {
   final RxBool loading = true.obs;
   final RxString error = ''.obs;
   final RxBool unreadOnly = false.obs;
-  final RxBool responding = false.obs;
+
+  /// Id of the alert currently being accepted / rejected (0 = none). Keeps the
+  /// buttons of that one row disabled instead of locking the whole list.
+  final RxInt respondingId = 0.obs;
 
   StreamSubscription<Map<String, dynamic>>? _sub;
+  StreamSubscription<Map<String, dynamic>>? _respondedSub;
   StreamSubscription<Map<String, dynamic>>? _resumeSub;
 
   @override
@@ -34,6 +38,10 @@ class NotificationsController extends GetxController {
     _resumeSub = _socket.on(SocketService.appResumedEvent).listen((_) {
       fetch(silent: true);
     });
+
+    // Answered here, on another device, or from the profile page: drop the
+    // Accept / Reject buttons everywhere at once.
+    _respondedSub = _socket.on('friend:responded').listen(_onFriendResponded);
 
     _sub = _socket.on('notification:new').listen((event) {
       final actor = event['actor'];
@@ -75,6 +83,7 @@ class NotificationsController extends GetxController {
   @override
   void onClose() {
     _sub?.cancel();
+    _respondedSub?.cancel();
     _resumeSub?.cancel();
     super.onClose();
   }
@@ -105,9 +114,9 @@ class NotificationsController extends GetxController {
   /// notification was never opened one by one.
   Future<void> markAllSeen() async {
     _socket.unseenNotifications.value = 0;
-    notifications.value = notifications
-        .map((item) => item.copyWith(isSeen: true))
-        .toList();
+    notifications.assignAll(
+      notifications.map((item) => item.copyWith(isSeen: true)).toList(),
+    );
     try {
       await _repo.markAllSeen();
     } catch (_) {
@@ -117,15 +126,15 @@ class NotificationsController extends GetxController {
 
   Future<void> markRead(AppNotification notification) async {
     if (notification.isRead) return;
-    final index = notifications.indexWhere(
-      (item) => item.id == notification.id,
+    notifications.assignAll(
+      notifications
+          .map(
+            (item) => item.id == notification.id
+                ? item.copyWith(isRead: true, isSeen: true)
+                : item,
+          )
+          .toList(),
     );
-    if (index != -1) {
-      notifications[index] = notifications[index].copyWith(
-        isRead: true,
-        isSeen: true,
-      );
-    }
     try {
       await _repo.markRead(notification.id);
     } catch (_) {
@@ -134,9 +143,9 @@ class NotificationsController extends GetxController {
   }
 
   Future<void> markAllRead() async {
-    notifications.value = notifications
-        .map((item) => item.copyWith(isRead: true))
-        .toList();
+    notifications.assignAll(
+      notifications.map((item) => item.copyWith(isRead: true)).toList(),
+    );
     try {
       await _repo.markAllRead();
       AppToast.success('All notifications marked as read');
@@ -152,9 +161,9 @@ class NotificationsController extends GetxController {
     int cooldownDays = 7,
   }) async {
     final friendshipId = notification.friendshipId;
-    if (friendshipId == null || responding.value) return;
+    if (friendshipId == null || respondingId.value != 0) return;
 
-    responding.value = true;
+    respondingId.value = notification.id;
     try {
       final next = await _friends.respond(
         friendshipId: friendshipId,
@@ -162,17 +171,7 @@ class NotificationsController extends GetxController {
         cooldownDays: cooldownDays,
       );
 
-      final index = notifications.indexWhere(
-        (item) => item.id == notification.id,
-      );
-      if (index != -1) {
-        notifications[index] = notifications[index].copyWith(
-          friendshipStatus: next.status,
-          reRequestAfter: next.reRequestAfter,
-          isRead: true,
-          isSeen: true,
-        );
-      }
+      _resolveFriendship(friendshipId, next.status, next.reRequestAfter);
 
       if (action == 'accept') {
         AppToast.success('Friend request accepted');
@@ -182,12 +181,57 @@ class NotificationsController extends GetxController {
         );
       }
     } on ApiException catch (exception) {
+      // 409 means it was already answered somewhere else: take the server's
+      // word for it instead of leaving stale buttons behind.
+      if (exception.statusCode == 409) {
+        await fetch(silent: true);
+      }
       AppToast.error(exception.message);
     } catch (_) {
+      await fetch(silent: true);
       AppToast.error('Could not respond to the request');
     } finally {
-      responding.value = false;
+      respondingId.value = 0;
     }
+  }
+
+  /// Another device (or the profile page) answered a request.
+  void _onFriendResponded(Map<String, dynamic> event) {
+    final friendshipId = event['friendshipId'];
+    final status = '${event['status'] ?? ''}';
+    if (friendshipId == null || status.isEmpty) return;
+
+    _resolveFriendship(
+      _int(friendshipId),
+      status,
+      event['reRequestAfter'] == null ? null : '${event['reRequestAfter']}',
+    );
+  }
+
+  /// Resolves every alert pointing at [friendshipId] — a re-sent request leaves
+  /// older alerts for the same friendship behind, and all of them must lose the
+  /// Accept / Reject buttons.
+  void _resolveFriendship(
+    int friendshipId,
+    String status,
+    String? reRequestAfter,
+  ) {
+    var changed = false;
+
+    final next = notifications.map((item) {
+      if (item.friendshipId != friendshipId || item.type != 'friend_request') {
+        return item;
+      }
+      changed = true;
+      return item.copyWith(
+        friendshipStatus: status,
+        reRequestAfter: reRequestAfter,
+        isRead: true,
+        isSeen: true,
+      );
+    }).toList();
+
+    if (changed) notifications.assignAll(next);
   }
 
   static int _int(Object? value) {

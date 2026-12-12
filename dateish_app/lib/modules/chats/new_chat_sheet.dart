@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/realtime/socket_service.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/app_busy.dart';
 import '../../core/widgets/avatar.dart';
 import '../../core/widgets/skeletons.dart';
 import '../../core/widgets/state_views.dart';
@@ -94,13 +95,20 @@ class _NewChatSheetState extends State<NewChatSheet> {
 
   Future<void> _openChat(SearchUser user) async {
     final chats = Get.find<ChatsController>();
+    // Show the spinner before the sheet closes so the tap is answered at once
+    // (a private account takes a while to fail).
+    AppBusy.show('Opening chat…');
     Navigator.of(context).pop();
-    await chats.startConversation(
-      userId: user.id,
-      username: user.username,
-      fullName: user.fullName,
-      image: user.image,
-    );
+    try {
+      await chats.startConversation(
+        userId: user.id,
+        username: user.username,
+        fullName: user.fullName,
+        image: user.image,
+      );
+    } finally {
+      AppBusy.hide();
+    }
   }
 
   @override

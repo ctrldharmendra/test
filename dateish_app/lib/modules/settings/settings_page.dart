@@ -99,8 +99,9 @@ class SettingsPage extends StatelessWidget {
                 ),
                 Obx(
                   () => _ToggleRow(
-                    label: 'Show online status',
-                    description: 'Let others see when you were last online',
+                    label: 'Last seen',
+                    description:
+                        "When turned off, you won't see others' last seen and nobody will see yours",
                     value: controller.lastSeenVisible.value,
                     onChanged: (_) => controller.toggleLastSeen(),
                   ),

@@ -5,6 +5,7 @@ import '../../core/realtime/socket_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/app_date.dart';
 import '../../core/utils/di.dart';
+import '../../core/widgets/app_buttons.dart';
 import '../../core/widgets/avatar.dart';
 import '../../core/widgets/message_status.dart';
 import '../../core/widgets/skeletons.dart';
@@ -213,6 +214,7 @@ class _ChatsPageState extends State<ChatsPage> {
                           username: conversation.otherUser.username,
                           fullName: conversation.otherUser.fullName,
                           image: conversation.otherUser.image,
+                          lastSeenAt: conversation.otherUser.lastSeenAt,
                         ),
                       );
                     },
@@ -275,6 +277,10 @@ class _ConversationTile extends StatelessWidget {
         !hasUnread &&
         conversation.lastReaction == null &&
         !(message?.isDeleted ?? true);
+
+    // Empty while they are online (the dot says it) or when either side hid
+    // last seen.
+    final lastSeen = online ? '' : AppDate.lastSeenLabel(other.lastSeenAt);
 
     return InkWell(
       onTap: onTap,
@@ -345,29 +351,28 @@ class _ConversationTile extends StatelessWidget {
                         ),
                       ),
                       if (hasUnread)
-                        Container(
-                          margin: const EdgeInsets.only(left: 8),
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          constraints: const BoxConstraints(minWidth: 18),
-                          height: 18,
-                          decoration: const BoxDecoration(
-                            color: AppColors.accent,
-                            shape: BoxShape.circle,
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            conversation.unreadCount > 99
-                                ? '99+'
-                                : '${conversation.unreadCount}',
-                            style: const TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
+                        Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: CountBadge(
+                            count: conversation.unreadCount,
+                            height: 18,
+                            fontSize: 10,
                           ),
                         ),
                     ],
                   ),
+                  if (lastSeen.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      lastSeen,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: Colors.white.withValues(alpha: 0.32),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

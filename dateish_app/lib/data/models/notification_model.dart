@@ -111,7 +111,7 @@ class AppNotification {
       case 'friend_request':
         if (friendshipStatus == 'accepted') return 'is now your friend';
         if (friendshipStatus == 'rejected') {
-          return 'your friend request was declined';
+          return 'sent you a friend request · declined';
         }
         return 'sent you a friend request';
       case 'friend_accepted':

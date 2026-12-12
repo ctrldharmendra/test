@@ -4,6 +4,8 @@ import 'package:get/get.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/realtime/socket_service.dart';
+import '../../core/utils/app_toast.dart';
+import '../../core/widgets/app_busy.dart';
 import '../../routes/app_routes.dart';
 import '../../data/models/chat_models.dart';
 import '../../data/models/json_utils.dart';
@@ -46,11 +48,14 @@ class ChatsController extends GetxController {
 
   final List<StreamSubscription<Map<String, dynamic>>> _subs = [];
 
+  Timer? _presenceRefresh;
+
   @override
   void onInit() {
     super.onInit();
     fetch();
 
+    _subs.add(_socket.on('user:status-changed').listen(_onPresenceChanged));
     _subs.add(_socket.on('message:new').listen(_onMessage));
     _subs.add(_socket.on('conversation:reaction-updated').listen(_onReaction));
     _subs.add(_socket.on('message:delivered').listen(_onStatus));
@@ -64,10 +69,50 @@ class ChatsController extends GetxController {
 
   @override
   void onClose() {
+    _presenceRefresh?.cancel();
     for (final sub in _subs) {
       sub.cancel();
     }
     super.onClose();
+  }
+
+  /// Someone went offline: last seen is per-viewer, so ask the server for the
+  /// rows instead of guessing. Debounced because a burst of disconnects should
+  /// cost one request, not one each.
+  void _onPresenceChanged(Map<String, dynamic> event) {
+    if (event['isOnline'] == true) return;
+    _presenceRefresh?.cancel();
+    _presenceRefresh = Timer(const Duration(milliseconds: 900), () {
+      _mergeLastSeen();
+    });
+  }
+
+  Future<void> _mergeLastSeen() async {
+    try {
+      final result = await _repo.conversations(limit: 50);
+      final latest = <int, String?>{
+        for (final conversation in result.conversations)
+          conversation.conversationId: conversation.otherUser.lastSeenAt,
+      };
+
+      var changed = false;
+      final next = conversations.map((conversation) {
+        if (!latest.containsKey(conversation.conversationId)) return conversation;
+        final seen = latest[conversation.conversationId];
+        if (seen == conversation.otherUser.lastSeenAt) return conversation;
+        changed = true;
+        return conversation.copyWith(
+          otherUser: conversation.otherUser.copyWith(
+            lastSeenAt: seen,
+            clearLastSeen: seen == null,
+          ),
+        );
+      }).toList();
+
+      if (changed) conversations.assignAll(next);
+    } catch (_) {
+      // Presence is decoration; a failed refresh keeps the previous text.
+    }
   }
 
   Future<void> fetch({bool silent = false}) async {
@@ -207,26 +252,35 @@ class ChatsController extends GetxController {
   bool isOnline(int userId) => _socket.onlineUserIds.contains(userId);
 
   /// Opens (or creates) the conversation with [userId] then pushes the room.
+  ///
+  /// Creating a conversation is a server round-trip (and a private account can
+  /// take a while to answer with "not allowed"), so the busy overlay keeps the
+  /// tap from looking dead until the room opens or the error toast appears.
   Future<bool> startConversation({
     required int userId,
     required String username,
     required String fullName,
     required String image,
+    String? lastSeenAt,
   }) async {
     try {
-      final id = await _repo.createConversation(userId);
+      final id = await AppBusy.run(
+        () => _repo.createConversation(userId),
+        message: 'Opening chat…',
+      );
       return await openConversation(
         conversationId: id,
         userId: userId,
         username: username,
         fullName: fullName,
         image: image,
+        lastSeenAt: lastSeenAt,
       );
     } on ApiException catch (exception) {
-      Get.snackbar('Chat', exception.message);
+      AppToast.error(exception.message, title: 'Chat');
       return false;
     } catch (_) {
-      Get.snackbar('Chat', 'Could not start the chat');
+      AppToast.error('Could not start the chat', title: 'Chat');
       return false;
     }
   }
@@ -239,6 +293,7 @@ class ChatsController extends GetxController {
     required String username,
     required String fullName,
     required String image,
+    String? lastSeenAt,
   }) async {
     clearUnread(conversationId);
     await Get.toNamed(
@@ -249,6 +304,7 @@ class ChatsController extends GetxController {
         'username': username,
         'fullName': fullName,
         'image': image,
+        'lastSeenAt': lastSeenAt,
       },
     );
     await fetch(silent: true);

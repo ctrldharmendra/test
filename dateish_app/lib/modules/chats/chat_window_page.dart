@@ -76,6 +76,7 @@ class _ChatWindowPageState extends State<ChatWindowPage> {
         username: '${raw['username'] ?? ''}',
         fullName: '${raw['fullName'] ?? ''}',
         image: '${raw['image'] ?? ''}',
+        lastSeenAt: raw['lastSeenAt'] == null ? null : '${raw['lastSeenAt']}',
       );
     }
     return (
@@ -84,6 +85,7 @@ class _ChatWindowPageState extends State<ChatWindowPage> {
       username: '',
       fullName: '',
       image: '',
+      lastSeenAt: null,
     );
   }
 
@@ -198,6 +200,11 @@ class _ChatWindowPageState extends State<ChatWindowPage> {
                       Get.find<SocketService>().onlineUserIds.contains(
                         other.id,
                       );
+                  // Seeded from the navigation args, then refreshed whenever the
+                  // other person disconnects.
+                  final lastSeen = AppDate.lastSeenLabel(
+                    _controller.otherLastSeenAt.value,
+                  );
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -218,7 +225,9 @@ class _ChatWindowPageState extends State<ChatWindowPage> {
                             ? 'typing...'
                             : online
                             ? 'Online'
-                            : 'Offline',
+                            : lastSeen.isEmpty
+                            ? 'Offline'
+                            : lastSeen,
                         style: TextStyle(
                           fontSize: 10,
                           color: typing

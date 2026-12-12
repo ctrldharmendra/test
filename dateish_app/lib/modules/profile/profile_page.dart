@@ -105,6 +105,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           online: online,
                           postCount: _controller.count.value,
                           showEmail: true,
+                          showLastSeen: false,
                           onTapAvatar: () => Get.to(
                             () => ImageViewerPage(
                               imageUrl: user.image,
